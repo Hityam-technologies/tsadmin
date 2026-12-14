@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { sareeService } from '../services/sareeService';
 import { categoryService } from '../services/categoryService';
 import { mediaService } from '../services/mediaService';
@@ -78,14 +78,16 @@ function sareePayload(formData) {
   const slug = formData.slug
     || formData.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
   const numericPrice = Number(formData.numericPrice);
-  const numericMrp = Number(formData.numericMrp);
+  const numericMrp = formData.numericMrp === '' || formData.numericMrp == null
+    ? 0
+    : Number(formData.numericMrp);
   return {
     title: formData.title,
     brand: formData.brand || undefined,
     slug,
     category: formData.category || undefined,
     numericPrice: Number.isFinite(numericPrice) ? numericPrice : undefined,
-    numericMrp: Number.isFinite(numericMrp) ? numericMrp : undefined,
+    numericMrp: Number.isFinite(numericMrp) ? numericMrp : 0,
     weave: formData.weave || '',
     fabric: formData.fabric || '',
     zari: formData.zari || '',
@@ -123,7 +125,7 @@ export function SareesPage() {
   // Filters & Pagination State
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const categoryFilter = 'all';
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const stockFilter = 'all';
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
@@ -167,6 +169,13 @@ export function SareesPage() {
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [togglingFeaturedIds, setTogglingFeaturedIds] = useState({});
+  const [updatingCategoryIds, setUpdatingCategoryIds] = useState({});
+
+  const categoryLabelById = useMemo(
+    () => new Map(categories.map((cat) => [cat.id, cat.label])),
+    [categories],
+  );
 
   // New Image URL input inside uploader
   const [newImageUrl, setNewImageUrl] = useState('');
@@ -185,7 +194,7 @@ export function SareesPage() {
     }
     const added = (res.data?.images || []).map((image) => ({ url: image.url, key: image.key || '' }));
     setFormData((current) => ({ ...current, images: [...current.images, ...added] }));
-    showToast('Photos stored in ImageKit', 'success');
+    showToast('Photos stored in R2', 'success');
   };
 
   // Fetch Sarees
@@ -216,12 +225,21 @@ export function SareesPage() {
   useEffect(() => {
     async function loadCategories() {
       const res = await categoryService.getCategories();
-      if (res.success) {
-        setCategories(res.data);
+      if (res.success && Array.isArray(res.data)) {
+        setCategories(res.data.filter((cat) => {
+          const id = String(cat?.id || '').toLowerCase();
+          return id !== 'bangles' && id !== 'all';
+        }));
       }
     }
     loadCategories();
   }, []);
+
+  useEffect(() => {
+    if (isEditorOpen && !editingSaree && !formData.category && categories[0]?.id) {
+      setFormData((current) => ({ ...current, category: categories[0].id }));
+    }
+  }, [isEditorOpen, editingSaree, formData.category, categories]);
 
   // Selection handlers
   const handleSelectAll = (e) => {
@@ -294,8 +312,9 @@ export function SareesPage() {
       .filter(Boolean);
     setFormData({
       ...saree,
+      category: saree.category || '',
       numericPrice: saree.numericPrice ?? '',
-      numericMrp: saree.numericMrp ?? '',
+      numericMrp: Number(saree.numericMrp) > 0 ? saree.numericMrp : '',
       images: images.length ? images : [imageUrl(saree.image)].filter(Boolean),
       image: imageUrl(saree.image),
       tryOnImage: imageUrl(saree.tryOnImage),
@@ -303,6 +322,56 @@ export function SareesPage() {
     });
     setNewImageUrl('');
     setIsEditorOpen(true);
+  };
+
+  const handleToggleFeatured = async (saree) => {
+    if (!saree?.id || togglingFeaturedIds[saree.id]) return;
+    const nextFeatured = !saree.isFeatured;
+    setTogglingFeaturedIds((prev) => ({ ...prev, [saree.id]: true }));
+    try {
+      const res = await sareeService.updateSaree(saree.id, { isFeatured: nextFeatured });
+      if (res.success) {
+        const savedFeatured = res.data?.isFeatured ?? nextFeatured;
+        setSarees((prev) =>
+          prev.map((item) => (item.id === saree.id ? { ...item, isFeatured: savedFeatured } : item)),
+        );
+        showToast(savedFeatured ? 'Added to Top Picks' : 'Removed from Top Picks', 'success');
+      } else {
+        showToast(res.error?.message || 'Could not update Top Picks status', 'error');
+      }
+    } finally {
+      setTogglingFeaturedIds((prev) => {
+        const next = { ...prev };
+        delete next[saree.id];
+        return next;
+      });
+    }
+  };
+
+  const handleCategoryChange = async (saree, nextCategory) => {
+    if (!saree?.id || !nextCategory || nextCategory === saree.category || updatingCategoryIds[saree.id]) {
+      return;
+    }
+    setUpdatingCategoryIds((prev) => ({ ...prev, [saree.id]: true }));
+    try {
+      const res = await sareeService.updateSaree(saree.id, { category: nextCategory });
+      if (res.success) {
+        const savedCategory = res.data?.category ?? nextCategory;
+        setSarees((prev) =>
+          prev.map((item) => (item.id === saree.id ? { ...item, category: savedCategory } : item)),
+        );
+        const label = categoryLabelById.get(savedCategory) || savedCategory;
+        showToast(`Category updated to ${label}`, 'success');
+      } else {
+        showToast(res.error?.message || 'Could not update saree category', 'error');
+      }
+    } finally {
+      setUpdatingCategoryIds((prev) => {
+        const next = { ...prev };
+        delete next[saree.id];
+        return next;
+      });
+    }
   };
 
   // Duplicate Saree
@@ -338,6 +407,10 @@ export function SareesPage() {
     e.preventDefault();
     if (!formData.title.trim()) {
       showToast('Please enter a saree title', 'error');
+      return;
+    }
+    if (categories.length > 0 && !String(formData.category || '').trim()) {
+      showToast('Please select a saree category', 'error');
       return;
     }
     const halfFilled = featureRows(formData.features).some(
@@ -447,7 +520,7 @@ export function SareesPage() {
 
       {/* Filter & Search Bar */}
       <div className="bg-white p-4 sm:p-5 rounded-[22px] border border-sand-200/90 shadow-[0_2px_14px_rgba(0,0,0,0.02)] space-y-3.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {/* Search Box */}
           <div className="relative sm:col-span-2">
             <Search className="absolute left-3.5 top-3 h-4 w-4 text-charcoal-400" />
@@ -463,9 +536,31 @@ export function SareesPage() {
             />
           </div>
 
+          {/* Category Filter */}
+          <div>
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              className="w-full py-2.5 px-3 text-xs sm:text-sm rounded-xl border border-sand-300 text-charcoal-800 bg-white focus:border-gold-500 font-medium"
+            >
+              <option value="all">All Categories</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label}
+                  {cat.isActive === false ? ' (Hidden)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Active / Inactive Status Filter */}
           <div>
             <select
+              aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
@@ -482,6 +577,7 @@ export function SareesPage() {
           {/* Sort By */}
           <div>
             <select
+              aria-label="Sort sarees"
               value={sortBy}
               onChange={(e) => {
                 setSortBy(e.target.value);
@@ -547,7 +643,7 @@ export function SareesPage() {
       {/* Main Table */}
       <div className="bg-white rounded-[22px] border border-sand-200/90 shadow-[0_2px_14px_rgba(0,0,0,0.02)] overflow-hidden">
         {loading ? (
-          <TableSkeleton rows={8} cols={6} />
+          <TableSkeleton rows={8} cols={7} />
         ) : sarees.length === 0 ? (
           <EmptyState
             icon={ShoppingBag}
@@ -576,7 +672,9 @@ export function SareesPage() {
                     />
                   </th>
                   <th className="py-3.5 px-3">Saree</th>
+                  <th className="py-3.5 px-3">Category</th>
                   <th className="py-3.5 px-3">Code</th>
+                  <th className="py-3.5 px-3 text-center">Top Picks</th>
                   <th className="py-3.5 px-3 text-center">Active</th>
                   <th className="py-3.5 pl-3 pr-6 text-right">Actions</th>
                 </tr>
@@ -620,13 +718,68 @@ export function SareesPage() {
                             <span className="text-[11px] text-charcoal-500 block">
                               {dash(saree.collectionLine)}
                             </span>
+                            <span className="text-[11px] text-charcoal-800 block">
+                              {saree.price || dash(saree.numericPrice)}
+                              {Number(saree.numericMrp) > Number(saree.numericPrice) && saree.mrp ? (
+                                <span className="ml-1.5 text-charcoal-400 line-through">{saree.mrp}</span>
+                              ) : null}
+                            </span>
                           </div>
                         </div>
                       </td>
 
                       <td className="py-3.5 px-3">
+                        <select
+                          aria-label={`Category for ${saree.title || 'saree'}`}
+                          value={saree.category || ''}
+                          disabled={Boolean(updatingCategoryIds[saree.id]) || categories.length === 0}
+                          onChange={(e) => handleCategoryChange(saree, e.target.value)}
+                          className="max-w-[160px] rounded-full border border-sand-300 bg-sand-50/80 px-2.5 py-1 text-[11px] font-semibold text-charcoal-800 focus:border-gold-500 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                        >
+                          {!saree.category && <option value="">Unassigned</option>}
+                          {saree.category && !categoryLabelById.has(saree.category) && (
+                            <option value={saree.category}>{saree.category}</option>
+                          )}
+                          {categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.label}
+                              {cat.isActive === false ? ' (Hidden)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+
+                      <td className="py-3.5 px-3">
                         <div className="font-semibold text-charcoal-900">{dash(saree.productCode)}</div>
                         <span className="text-[10px] text-charcoal-400 block">{dash(saree.codeParts)}</span>
+                      </td>
+
+                      <td className="py-3.5 px-3 text-center">
+                        <button
+                          type="button"
+                          disabled={Boolean(togglingFeaturedIds[saree.id])}
+                          aria-label={
+                            saree.isFeatured
+                              ? `Remove ${saree.title || 'saree'} from Top Picks`
+                              : `Add ${saree.title || 'saree'} to Top Picks`
+                          }
+                          aria-pressed={Boolean(saree.isFeatured)}
+                          title={
+                            saree.isFeatured
+                              ? 'Featured in Top Picks (click to remove)'
+                              : 'Not in Top Picks (click to feature)'
+                          }
+                          onClick={() => handleToggleFeatured(saree)}
+                          className={`w-9 h-5 rounded-full p-0.5 transition-colors inline-block cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
+                            saree.isFeatured ? 'bg-gold-600' : 'bg-sand-300'
+                          }`}
+                        >
+                          <div
+                            className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                              saree.isFeatured ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
                       </td>
 
                       <td className="py-3.5 px-3 text-center">
@@ -702,18 +855,63 @@ export function SareesPage() {
         maxWidth="max-w-4xl"
       >
         <form onSubmit={handleSaveSaree} className="space-y-6 pt-2">
-          <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
-              Saree title *
-            </label>
-            <input
-              type="text"
-              value={formData.title}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              required
-              placeholder="Dark Brown • Gold Leaf Gap Border Saree"
-              className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+            <div className="sm:col-span-8">
+              <label
+                htmlFor="sareeTitle"
+                className="block text-xs font-semibold text-charcoal-800 mb-1"
+              >
+                Saree title *
+              </label>
+              <input
+                id="sareeTitle"
+                type="text"
+                value={formData.title}
+                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                required
+                placeholder="Dark Brown • Gold Leaf Gap Border Saree"
+                className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
+              />
+            </div>
+
+            <div className="sm:col-span-4">
+              <label
+                htmlFor="sareeCategory"
+                className="block text-xs font-semibold text-charcoal-800 mb-1"
+              >
+                Category *
+              </label>
+              <select
+                id="sareeCategory"
+                value={formData.category || ''}
+                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                required={categories.length > 0}
+                className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs bg-white focus:border-gold-500"
+              >
+                {categories.length === 0 ? (
+                  <option value={formData.category || ''}>
+                    {formData.category || 'Default category'}
+                  </option>
+                ) : (
+                  <>
+                    {!formData.category && (
+                      <option value="" disabled>
+                        Select category
+                      </option>
+                    )}
+                    {formData.category && !categoryLabelById.has(formData.category) && (
+                      <option value={formData.category}>{formData.category}</option>
+                    )}
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label}
+                        {cat.isActive === false ? ' (Hidden)' : ''}
+                      </option>
+                    ))}
+                  </>
+                )}
+              </select>
+            </div>
           </div>
 
           <div className="p-4 bg-sand-50 rounded-xl border border-sand-200 space-y-4">
@@ -836,12 +1034,13 @@ export function SareesPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-charcoal-700 mb-1">MRP (₹)</label>
+              <label className="block text-[11px] font-medium text-charcoal-700 mb-1">MRP (₹, optional)</label>
               <input
                 type="number"
                 min="0"
                 value={formData.numericMrp}
                 onChange={(e) => setFormData({ ...formData, numericMrp: e.target.value })}
+                placeholder="Leave empty if there is no printed MRP"
                 className="w-full rounded-lg border border-sand-300 px-3 py-1.5 text-xs bg-white"
               />
             </div>

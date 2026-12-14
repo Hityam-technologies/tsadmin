@@ -7,6 +7,12 @@ export const mediaService = {
     return apiRequest('/media/upload/saree', { method: 'POST', body });
   },
 
+  async uploadBangleImages(files) {
+    const body = new FormData();
+    Array.from(files || []).forEach((file) => body.append('images', file));
+    return apiRequest('/media/upload/bangle', { method: 'POST', body });
+  },
+
   async uploadImage(file, folder) {
     const body = new FormData();
     body.append('image', file);

@@ -206,7 +206,10 @@ export function OrdersPage() {
               </div>
               <ul className="mt-3 space-y-1 text-xs text-charcoal-800">
                 {selected.items.map((item) => (
-                  <li key={`${item.productId}-${item.quantity}`}>{item.title} · Qty {item.quantity} · {rupees(item.price * item.quantity)}</li>
+                  <li key={`${item.productId}-${item.quantity}`}>
+                    {item.title}
+                    {item.productType === 'bangle' ? ' (Bangle)' : ''} · Qty {item.quantity} · {rupees(item.price * item.quantity)}
+                  </li>
                 ))}
               </ul>
               <ol className="mt-4 space-y-2">

@@ -183,7 +183,7 @@ export function EnquiriesPage() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by client name, phone, email, saree, or inquiry ID..."
+            placeholder="Search by client name, phone, email, item, or inquiry ID..."
             className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-sand-300 focus:border-gold-500 text-charcoal-900 font-medium"
           />
         </div>
@@ -206,7 +206,7 @@ export function EnquiriesPage() {
                 <tr>
                   <th className="py-3.5 pl-6 pr-3">Inquiry ID</th>
                   <th className="py-3.5 px-3">Customer Profile</th>
-                  <th className="py-3.5 px-3">Target Saree</th>
+                  <th className="py-3.5 px-3">Requested Item</th>
                   <th className="py-3.5 px-3">Channel</th>
                   <th className="py-3.5 px-3">Status</th>
                   <th className="py-3.5 px-3">Date</th>
@@ -400,7 +400,7 @@ export function EnquiriesPage() {
                 <div className="flex items-center gap-2 mb-2">
                   <ShoppingBag className="w-4 h-4 text-gold-700" />
                   <span className="text-xs font-bold uppercase tracking-wider text-charcoal-700">
-                    Handloom Weave Requested
+                    Item Requested
                   </span>
                 </div>
 

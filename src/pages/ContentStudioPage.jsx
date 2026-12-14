@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { contentService } from '../services/contentService';
+import {
+  contentService,
+  normalizeFaqs,
+  normalizeLegalPayload,
+  normalizeSupportChannels,
+  serializeFaqs,
+  serializeSupportChannels,
+} from '../services/contentService';
 import { mediaService } from '../services/mediaService';
 import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/common/Badge';
@@ -20,103 +27,165 @@ import {
   Edit,
   Eye,
   Upload,
+  Phone,
 } from 'lucide-react';
+
+const DEFAULT_HERO = {
+  mode: 'video',
+  title: '',
+  subtitle: '',
+  videoUrl: '',
+  posterUrl: '',
+  logoUrl: '',
+  videoFileId: '',
+  posterFileId: '',
+  logoFileId: '',
+  autoPlay: true,
+  loop: true,
+  isActive: true,
+  carouselImages: [],
+  carouselIntervalMs: 4500,
+};
+
+const DEFAULT_STORE_ADDRESS = {
+  name: '',
+  tagline: '',
+  addressLine1: '',
+  addressLine2: '',
+  landmark: '',
+  timings: '',
+  latitude: 17.4326,
+  longitude: 78.4071,
+  mapsQuery: '',
+};
+
+const SUPPORT_TYPE_OPTIONS = [
+  { id: 'whatsapp', label: 'WhatsApp', defaultLabel: 'WhatsApp' },
+  { id: 'instagram', label: 'Instagram', defaultLabel: 'Instagram' },
+  { id: 'phone', label: 'Phone / Helpline', defaultLabel: 'Helpline' },
+  { id: 'email', label: 'Email', defaultLabel: 'Email Concierge' },
+  { id: 'custom', label: 'Custom Link / Channel', defaultLabel: 'Support' },
+];
+
+function channelAccentColor(type) {
+  switch (String(type || '').toLowerCase()) {
+    case 'whatsapp':
+      return '#25D366';
+    case 'instagram':
+      return '#C13584';
+    case 'phone':
+      return '#BF5B21';
+    default:
+      return '#6B1728';
+  }
+}
 
 export function ContentStudioPage() {
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState('hero'); // 'hero' | 'store' | 'support' | 'faq' | 'legal'
+  const [tabLoading, setTabLoading] = useState(false);
 
   // 1. Hero showcase (video reel OR auto-sliding carousel)
-  const [heroVideo, setHeroVideo] = useState({
-    mode: 'video',
-    title: '',
-    subtitle: '',
-    videoUrl: '',
-    posterUrl: '',
-    logoUrl: '',
-    videoFileId: '',
-    posterFileId: '',
-    logoFileId: '',
-    autoPlay: true,
-    loop: true,
-    isActive: true,
-    carouselImages: [],
-    carouselIntervalMs: 4500,
-  });
+  const [heroVideo, setHeroVideo] = useState(DEFAULT_HERO);
   const heroMode = heroVideo.mode === 'carousel' ? 'carousel' : 'video';
   const carouselImages = Array.isArray(heroVideo.carouselImages) ? heroVideo.carouselImages : [];
+  const [uploadingHero, setUploadingHero] = useState('');
 
-  // 2. STORE State
-  const [storeAddress, setStoreAddress] = useState({
-    name: '',
-    tagline: '',
-    addressLine1: '',
-    addressLine2: '',
-    landmark: '',
-    timings: '',
-    latitude: 17.4326,
-    longitude: 78.4071,
-    mapsQuery: '',
-    contactPhone: '',
-    conciergeEmail: '',
-  });
+  // 2. Store Address
+  const [storeAddress, setStoreAddress] = useState(DEFAULT_STORE_ADDRESS);
 
-  // 3. Support Channels State
+  // 3. Support Channels
   const [supportChannels, setSupportChannels] = useState([]);
   const [isChannelModalOpen, setIsChannelModalOpen] = useState(false);
+  const [editingChannel, setEditingChannel] = useState(null);
   const [channelForm, setChannelForm] = useState({
-    platform: '',
+    type: 'whatsapp',
+    label: 'WhatsApp',
     value: '',
-    label: '',
-    defaultMessage: '',
-    color: '#25D366',
-    isActive: true,
+    message: '',
   });
+  const [savingChannels, setSavingChannels] = useState(false);
 
   // 4. FAQ State
   const [faqs, setFaqs] = useState([]);
   const [isFaqModalOpen, setIsFaqModalOpen] = useState(false);
   const [editingFaq, setEditingFaq] = useState(null);
-  const [faqForm, setFaqForm] = useState({ question: '', answer: '', category: 'Authenticity' });
+  const [faqForm, setFaqForm] = useState({ question: '', answer: '' });
   const [deleteFaqId, setDeleteFaqId] = useState(null);
+  const [savingFaqs, setSavingFaqs] = useState(false);
 
   // 5. Legal Pages State
   const [legalType, setLegalType] = useState('terms'); // 'terms' | 'policy'
+  const [legalMeta, setLegalMeta] = useState({ title: 'Terms & Conditions', effectiveDate: '' });
   const [legalSections, setLegalSections] = useState([]);
   const [previewMarkdown, setPreviewMarkdown] = useState(false);
-  const [uploadingHero, setUploadingHero] = useState('');
+  const [savingLegal, setSavingLegal] = useState(false);
 
-  // Load active tab data
   useEffect(() => {
+    let cancelled = false;
+
     async function loadData() {
-      if (activeTab === 'hero') {
-        const res = await contentService.getHeroVideo();
-        if (res.success && res.data) setHeroVideo((current) => ({ ...current, ...res.data }));
-      } else if (activeTab === 'store') {
-        const res = await contentService.getStoreAddress();
-        if (res.success) setStoreAddress(res.data);
-      } else if (activeTab === 'support') {
-        const res = await contentService.getSupportChannels();
-        if (res.success) setSupportChannels(res.data);
-      } else if (activeTab === 'faq') {
-        const res = await contentService.getFaqs();
-        if (res.success) setFaqs(res.data);
-      } else if (activeTab === 'legal') {
-        const res = await contentService.getLegal(legalType);
-        if (res.success) {
-          const payload = res.data;
-          const sections = Array.isArray(payload)
-            ? payload
-            : Array.isArray(payload?.sections)
-              ? payload.sections
-              : [];
-          setLegalSections(sections);
+      setTabLoading(true);
+      try {
+        if (activeTab === 'hero') {
+          const res = await contentService.getHeroVideo();
+          if (cancelled) return;
+          if (res.success && res.data && typeof res.data === 'object') {
+            setHeroVideo((current) => ({ ...current, ...res.data }));
+          } else if (!res.success) {
+            showToast(res.error?.message || 'Could not load hero showcase.', 'error');
+          }
+        } else if (activeTab === 'store') {
+          const res = await contentService.getStoreAddress();
+          if (cancelled) return;
+          if (res.success && res.data && typeof res.data === 'object') {
+            setStoreAddress({ ...DEFAULT_STORE_ADDRESS, ...res.data });
+          } else if (!res.success) {
+            showToast(res.error?.message || 'Could not load store address.', 'error');
+          }
+        } else if (activeTab === 'support') {
+          const res = await contentService.getSupportChannels();
+          if (cancelled) return;
+          if (res.success) {
+            setSupportChannels(normalizeSupportChannels(res.data));
+          } else {
+            showToast(res.error?.message || 'Could not load support channels.', 'error');
+          }
+        } else if (activeTab === 'faq') {
+          const res = await contentService.getFaqs();
+          if (cancelled) return;
+          if (res.success) {
+            setFaqs(normalizeFaqs(res.data));
+          } else {
+            showToast(res.error?.message || 'Could not load FAQs.', 'error');
+          }
+        } else if (activeTab === 'legal') {
+          const res = await contentService.getLegal(legalType);
+          if (cancelled) return;
+          if (res.success) {
+            const parsed = normalizeLegalPayload(res.data, legalType);
+            setLegalMeta({ title: parsed.title, effectiveDate: parsed.effectiveDate });
+            setLegalSections(parsed.sections);
+          } else {
+            setLegalMeta({
+              title: legalType === 'terms' ? 'Terms & Conditions' : 'Privacy & Data Protection',
+              effectiveDate: '',
+            });
+            setLegalSections([]);
+            showToast(res.error?.message || 'Could not load legal policy.', 'error');
+          }
         }
+      } finally {
+        if (!cancelled) setTabLoading(false);
       }
     }
+
     loadData();
-  }, [activeTab, legalType]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, legalType, showToast]);
 
   // Save Hero showcase
   const handleSaveHero = async (e) => {
@@ -173,8 +242,6 @@ export function ContentStudioPage() {
           isActive: true,
         };
 
-        // Capture a real still frame and publish it as posterUrl so the app
-        // never shows the empty cream gradient while the reel buffers.
         try {
           const { captureVideoPoster } = await import('../lib/captureVideoPoster');
           const posterFile = await captureVideoPoster(file);
@@ -246,108 +313,190 @@ export function ContentStudioPage() {
   // Save Store Address
   const handleSaveStore = async (e) => {
     e.preventDefault();
-    const res = await contentService.updateStoreAddress(storeAddress);
-    if (res.success) showToast('store studio address updated', 'success');
+    const payload = {
+      ...storeAddress,
+      latitude: storeAddress.latitude === '' ? undefined : Number(storeAddress.latitude),
+      longitude: storeAddress.longitude === '' ? undefined : Number(storeAddress.longitude),
+    };
+    const res = await contentService.updateStoreAddress(payload);
+    if (res.success) {
+      if (res.data && typeof res.data === 'object') {
+        setStoreAddress({ ...DEFAULT_STORE_ADDRESS, ...res.data });
+      }
+      showToast('Store studio address updated', 'success');
+    } else {
+      showToast(res.error?.message || 'Store address could not be saved', 'error');
+    }
   };
 
-  // Channel Save & Reorder
+  // Support Channels CRUD & Reorder
+  const persistSupportChannels = async (nextList, successMessage, closeModalOnSuccess = false) => {
+    setSavingChannels(true);
+    const serialized = serializeSupportChannels(nextList);
+    const res = await contentService.updateSupportChannels(serialized);
+    setSavingChannels(false);
+
+    if (!res.success) {
+      showToast(res.error?.message || 'Could not update support channels.', 'error');
+      return false;
+    }
+
+    const updated = normalizeSupportChannels(res.data);
+    setSupportChannels(updated.length > 0 || res.data ? updated : serialized);
+    if (closeModalOnSuccess) setIsChannelModalOpen(false);
+    if (successMessage) showToast(successMessage, 'success');
+    return true;
+  };
+
+  const handleOpenChannelCreate = () => {
+    setEditingChannel(null);
+    setChannelForm({
+      type: 'whatsapp',
+      label: 'WhatsApp',
+      value: '',
+      message: '',
+    });
+    setIsChannelModalOpen(true);
+  };
+
+  const handleOpenChannelEdit = (channel) => {
+    setEditingChannel(channel);
+    setChannelForm({
+      type: channel.type || 'whatsapp',
+      label: channel.label || '',
+      value: channel.value || '',
+      message: channel.message || '',
+    });
+    setIsChannelModalOpen(true);
+  };
+
   const handleSaveChannel = async (e) => {
     e.preventDefault();
-    const newChan = {
-      ...channelForm,
-      id: `ch-${Date.now()}`,
-      order: supportChannels.length + 1,
+    const list = Array.isArray(supportChannels) ? supportChannels : [];
+    const nextChannel = {
+      id: editingChannel?.id || `ch-${Date.now()}`,
+      type: channelForm.type.trim() || 'custom',
+      label: channelForm.label.trim() || channelForm.type.trim(),
+      value: channelForm.value.trim(),
+      message: channelForm.message.trim(),
     };
-    const updated = [...supportChannels, newChan];
-    const res = await contentService.updateSupportChannels(updated);
-    if (res.success) {
-      setSupportChannels(res.data);
-      setIsChannelModalOpen(false);
-      showToast('Support channel added', 'success');
-    }
+
+    const nextList = editingChannel
+      ? list.map((c) => (c.id === editingChannel.id ? { ...c, ...nextChannel } : c))
+      : [...list, nextChannel];
+
+    await persistSupportChannels(
+      nextList,
+      editingChannel ? 'Support channel updated' : 'Support channel added',
+      true,
+    );
   };
 
   const handleReorderChannels = async (idx, dir) => {
+    const list = Array.isArray(supportChannels) ? [...supportChannels] : [];
     const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= supportChannels.length) return;
-    const list = [...supportChannels];
+    if (targetIdx < 0 || targetIdx >= list.length) return;
     const [moved] = list.splice(idx, 1);
     list.splice(targetIdx, 0, moved);
-    list.forEach((c, i) => (c.order = i + 1));
-    const res = await contentService.updateSupportChannels(list);
-    if (res.success) {
-      setSupportChannels(res.data);
-      showToast('Reordered support channels', 'info');
-    }
+    await persistSupportChannels(list, 'Reordered support channels');
   };
 
-  // FAQ CRUD & Reorder
+  const handleRemoveChannel = async (channelId) => {
+    const list = Array.isArray(supportChannels) ? supportChannels : [];
+    const filtered = list.filter((c) => c.id !== channelId);
+    await persistSupportChannels(filtered, 'Channel removed');
+  };
+
+  // FAQ CRUD & Reorder (backend expects PUT /admin/content/faq with { items })
+  const persistFaqs = async (nextList, successMessage) => {
+    setSavingFaqs(true);
+    const serialized = serializeFaqs(nextList);
+    const res = await contentService.saveFaqs(serialized);
+    setSavingFaqs(false);
+
+    if (!res.success) {
+      showToast(res.error?.message || 'Could not save FAQs.', 'error');
+      return false;
+    }
+
+    const updated = normalizeFaqs(res.data);
+    setFaqs(updated.length > 0 || res.data ? updated : serialized);
+    if (successMessage) showToast(successMessage, 'success');
+    return true;
+  };
+
   const handleOpenFaqCreate = () => {
     setEditingFaq(null);
-    setFaqForm({ question: '', answer: '', category: 'Authenticity' });
+    setFaqForm({ question: '', answer: '' });
     setIsFaqModalOpen(true);
   };
 
   const handleOpenFaqEdit = (faq) => {
     setEditingFaq(faq);
-    setFaqForm({ question: faq.question, answer: faq.answer, category: faq.category || '' });
+    setFaqForm({ question: faq.question || '', answer: faq.answer || '' });
     setIsFaqModalOpen(true);
   };
 
   const handleSaveFaq = async (e) => {
     e.preventDefault();
-    if (editingFaq) {
-      const res = await contentService.updateFaq(editingFaq.id, faqForm);
-      if (res.success) {
-        showToast('FAQ updated', 'success');
-        setIsFaqModalOpen(false);
-        const ref = await contentService.getFaqs();
-        if (ref.success) setFaqs(ref.data);
-      }
-    } else {
-      const res = await contentService.createFaq(faqForm);
-      if (res.success) {
-        showToast('New FAQ created', 'success');
-        setIsFaqModalOpen(false);
-        const ref = await contentService.getFaqs();
-        if (ref.success) setFaqs(ref.data);
-      }
-    }
+    const list = Array.isArray(faqs) ? faqs : [];
+    const question = faqForm.question.trim();
+    const answer = faqForm.answer.trim();
+    if (!question || !answer) return;
+
+    const nextList = editingFaq
+      ? list.map((f) => (f.id === editingFaq.id ? { ...f, question, answer } : f))
+      : [...list, { id: `faq-${Date.now()}`, question, answer }];
+
+    const ok = await persistFaqs(
+      nextList,
+      editingFaq ? 'FAQ updated' : 'New FAQ created',
+    );
+    if (ok) setIsFaqModalOpen(false);
   };
 
   const handleReorderFaqs = async (idx, dir) => {
+    const list = Array.isArray(faqs) ? [...faqs] : [];
     const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= faqs.length) return;
-    const list = [...faqs];
+    if (targetIdx < 0 || targetIdx >= list.length) return;
     const [moved] = list.splice(idx, 1);
     list.splice(targetIdx, 0, moved);
-    const orderedIds = list.map((f) => f.id);
-    const res = await contentService.reorderFaqs(orderedIds);
-    if (res.success) {
-      setFaqs(res.data);
-      showToast('FAQ order updated', 'info');
-    }
+    await persistFaqs(list, 'FAQ order updated');
   };
 
   const confirmDeleteFaq = async () => {
     if (!deleteFaqId) return;
-    const res = await contentService.deleteFaq(deleteFaqId);
-    if (res.success) {
-      showToast('FAQ deleted', 'success');
-      setDeleteFaqId(null);
-      const ref = await contentService.getFaqs();
-      if (ref.success) setFaqs(ref.data);
-    }
+    const list = Array.isArray(faqs) ? faqs : [];
+    const nextList = list.filter((f) => f.id !== deleteFaqId);
+    const ok = await persistFaqs(nextList, 'FAQ deleted');
+    if (ok) setDeleteFaqId(null);
   };
 
   // Legal Sections Save
+  const safeLegalSections = Array.isArray(legalSections) ? legalSections : [];
+
   const handleSaveLegal = async () => {
-    const res = await contentService.updateLegal(legalType, legalSections);
-    if (res.success) showToast(`Published revised ${legalType.toUpperCase()}`, 'success');
+    setSavingLegal(true);
+    const res = await contentService.updateLegal(legalType, {
+      title: legalMeta.title,
+      sections: safeLegalSections,
+    });
+    setSavingLegal(false);
+
+    if (res.success) {
+      if (res.data) {
+        const parsed = normalizeLegalPayload(res.data, legalType);
+        setLegalMeta({ title: parsed.title, effectiveDate: parsed.effectiveDate });
+        setLegalSections(parsed.sections);
+      }
+      showToast(`Published revised ${legalType.toUpperCase()}`, 'success');
+    } else {
+      showToast(res.error?.message || 'Could not publish legal policy.', 'error');
+    }
   };
 
   const handleLegalSectionChange = (idx, field, value) => {
-    const updated = [...legalSections];
+    const updated = [...safeLegalSections];
     updated[idx] = { ...updated[idx], [field]: value };
     setLegalSections(updated);
   };
@@ -355,15 +504,14 @@ export function ContentStudioPage() {
   const handleAddLegalSection = () => {
     const newSection = {
       id: `sec-${Date.now()}`,
-      title: `${legalSections.length + 1}. New Legal Clause`,
+      title: `${safeLegalSections.length + 1}. New Legal Clause`,
       content: 'Provide detailed compliance terms regarding artisanal handloom provenance and policy...',
     };
-    setLegalSections([...legalSections, newSection]);
+    setLegalSections([...safeLegalSections, newSection]);
   };
 
   const handleRemoveLegalSection = (idx) => {
-    const updated = legalSections.filter((_, i) => i !== idx);
-    setLegalSections(updated);
+    setLegalSections(safeLegalSections.filter((_, i) => i !== idx));
   };
 
   const tabs = [
@@ -373,6 +521,9 @@ export function ContentStudioPage() {
     { id: 'faq', label: 'FAQ Manager', icon: HelpCircle },
     { id: 'legal', label: 'Legal Terms & Policy', icon: FileText },
   ];
+
+  const safeChannels = Array.isArray(supportChannels) ? supportChannels : [];
+  const safeFaqs = Array.isArray(faqs) ? faqs : [];
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -398,8 +549,9 @@ export function ContentStudioPage() {
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 activeTab === tab.id
                   ? 'bg-gold-600 text-white shadow-sm'
                   : 'text-charcoal-600 hover:bg-sand-100 hover:text-charcoal-900'
@@ -426,18 +578,17 @@ export function ContentStudioPage() {
             </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
             >
               <Save className="w-4 h-4" /> Save Hero Changes
             </button>
           </div>
 
-          {/* Mode switch */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setHeroMode('video')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                 heroMode === 'video'
                   ? 'bg-charcoal-900 text-white'
                   : 'border border-sand-300 text-charcoal-700 hover:bg-sand-100'
@@ -448,7 +599,7 @@ export function ContentStudioPage() {
             <button
               type="button"
               onClick={() => setHeroMode('carousel')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                 heroMode === 'carousel'
                   ? 'bg-charcoal-900 text-white'
                   : 'border border-sand-300 text-charcoal-700 hover:bg-sand-100'
@@ -469,7 +620,7 @@ export function ContentStudioPage() {
                 </label>
                 <input
                   type="text"
-                  value={heroVideo.title}
+                  value={heroVideo.title || ''}
                   onChange={(e) => setHeroVideo({ ...heroVideo, title: e.target.value })}
                   placeholder="Kausalya Edit by Adhvaria Silks"
                   className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
@@ -482,7 +633,7 @@ export function ContentStudioPage() {
                 </label>
                 <input
                   type="text"
-                  value={heroVideo.subtitle}
+                  value={heroVideo.subtitle || ''}
                   onChange={(e) => setHeroVideo({ ...heroVideo, subtitle: e.target.value })}
                   placeholder="Hyderabad Times Fashion Week — Vintage Kanchipuram"
                   className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
@@ -499,7 +650,7 @@ export function ContentStudioPage() {
                       type="url"
                       value={heroVideo.videoUrl || ''}
                       onChange={(e) => setHeroVideo({ ...heroVideo, videoUrl: e.target.value })}
-                      placeholder="ImageKit video URL"
+                      placeholder="R2 video URL"
                       className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500 font-mono text-[11px]"
                     />
                     <label className="mt-2 inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-gold-600 text-white text-xs font-semibold cursor-pointer">
@@ -648,7 +799,7 @@ export function ContentStudioPage() {
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={heroVideo.autoPlay}
+                      checked={Boolean(heroVideo.autoPlay)}
                       onChange={(e) => setHeroVideo({ ...heroVideo, autoPlay: e.target.checked })}
                       className="rounded border-sand-400 text-gold-600 focus:ring-gold-500"
                     />
@@ -659,7 +810,7 @@ export function ContentStudioPage() {
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={heroVideo.isActive}
+                    checked={Boolean(heroVideo.isActive)}
                     onChange={(e) => setHeroVideo({ ...heroVideo, isActive: e.target.checked })}
                     className="rounded border-sand-400 text-gold-600 focus:ring-gold-500"
                   />
@@ -684,9 +835,9 @@ export function ContentStudioPage() {
                 <video
                   src={heroVideo.videoUrl}
                   poster={heroVideo.posterUrl}
-                  autoPlay={heroVideo.autoPlay}
+                  autoPlay={Boolean(heroVideo.autoPlay)}
                   muted
-                  loop={heroVideo.loop}
+                  loop={Boolean(heroVideo.loop)}
                   controls
                   className="w-full h-full object-cover"
                 />
@@ -717,12 +868,12 @@ export function ContentStudioPage() {
                 Flagship Studio Information
               </h3>
               <p className="text-xs text-charcoal-500">
-                Shown in the mobile "Store Address" bottom sheet and Google Maps navigation modal.
+                Shown in the mobile &ldquo;Store Address&rdquo; bottom sheet and Google Maps navigation modal.
               </p>
             </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
             >
               <Save className="w-4 h-4" /> Save Address
             </button>
@@ -735,7 +886,8 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.name}
+                required
+                value={storeAddress.name || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, name: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -747,7 +899,7 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.tagline}
+                value={storeAddress.tagline || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, tagline: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -759,7 +911,7 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.addressLine1}
+                value={storeAddress.addressLine1 || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, addressLine1: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -771,7 +923,7 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.addressLine2}
+                value={storeAddress.addressLine2 || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, addressLine2: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -783,7 +935,7 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.landmark}
+                value={storeAddress.landmark || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, landmark: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -795,7 +947,7 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.timings}
+                value={storeAddress.timings || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, timings: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -808,8 +960,17 @@ export function ContentStudioPage() {
               <input
                 type="number"
                 step="any"
-                value={storeAddress.latitude}
-                onChange={(e) => setStoreAddress({ ...storeAddress, latitude: parseFloat(e.target.value) })}
+                value={
+                  storeAddress.latitude === '' || !Number.isFinite(Number(storeAddress.latitude))
+                    ? ''
+                    : storeAddress.latitude
+                }
+                onChange={(e) =>
+                  setStoreAddress({
+                    ...storeAddress,
+                    latitude: e.target.value === '' ? '' : parseFloat(e.target.value),
+                  })
+                }
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500 font-mono"
               />
             </div>
@@ -821,8 +982,17 @@ export function ContentStudioPage() {
               <input
                 type="number"
                 step="any"
-                value={storeAddress.longitude}
-                onChange={(e) => setStoreAddress({ ...storeAddress, longitude: parseFloat(e.target.value) })}
+                value={
+                  storeAddress.longitude === '' || !Number.isFinite(Number(storeAddress.longitude))
+                    ? ''
+                    : storeAddress.longitude
+                }
+                onChange={(e) =>
+                  setStoreAddress({
+                    ...storeAddress,
+                    longitude: e.target.value === '' ? '' : parseFloat(e.target.value),
+                  })
+                }
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500 font-mono"
               />
             </div>
@@ -833,7 +1003,7 @@ export function ContentStudioPage() {
               </label>
               <input
                 type="text"
-                value={storeAddress.mapsQuery}
+                value={storeAddress.mapsQuery || ''}
                 onChange={(e) => setStoreAddress({ ...storeAddress, mapsQuery: e.target.value })}
                 className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
               />
@@ -855,89 +1025,108 @@ export function ContentStudioPage() {
               </p>
             </div>
             <button
-              onClick={() => {
-                setChannelForm({
-                  platform: '',
-                  value: '',
-                  label: '',
-                  defaultMessage: '',
-                  color: '#25D366',
-                  isActive: true,
-                });
-                setIsChannelModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors"
+              type="button"
+              onClick={handleOpenChannelCreate}
+              disabled={savingChannels}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Add Channel
             </button>
           </div>
 
-          <div className="space-y-3">
-            {supportChannels.map((channel, idx) => (
-              <div
-                key={channel.id}
-                className="p-4 rounded-xl border border-sand-300 bg-sand-50/50 flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => handleReorderChannels(idx, -1)}
-                      disabled={idx === 0}
-                      className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleReorderChannels(idx, 1)}
-                      disabled={idx === supportChannels.length - 1}
-                      className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
+          {tabLoading ? (
+            <div className="py-10 text-center text-xs text-charcoal-500">
+              Loading support channels...
+            </div>
+          ) : safeChannels.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-sand-300 px-4 py-10 text-center text-xs text-charcoal-500">
+              No support channels configured yet. Click &ldquo;Add Channel&rdquo; to publish WhatsApp, Instagram, or Helpline contacts.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {safeChannels.map((channel, idx) => {
+                const ChannelIcon = channel.type === 'phone' ? Phone : MessageCircle;
+                return (
                   <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold"
-                    style={{ backgroundColor: channel.color || '#BF5B21' }}
+                    key={channel.id || idx}
+                    className="p-4 rounded-xl border border-sand-300 bg-sand-50/50 flex items-center justify-between gap-4"
                   >
-                    <MessageCircle className="w-5 h-5" />
-                  </div>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleReorderChannels(idx, -1)}
+                          disabled={idx === 0 || savingChannels}
+                          aria-label={`Move ${channel.label} up`}
+                          className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReorderChannels(idx, 1)}
+                          disabled={idx === safeChannels.length - 1 || savingChannels}
+                          aria-label={`Move ${channel.label} down`}
+                          className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
 
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-semibold text-xs text-charcoal-900">
-                        {channel.platform}
-                      </h4>
-                      <Badge variant={channel.isActive ? 'gold' : 'default'} size="xs">
-                        {channel.isActive ? 'Active' : 'Disabled'}
-                      </Badge>
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold flex-shrink-0"
+                        style={{ backgroundColor: channelAccentColor(channel.type) }}
+                      >
+                        <ChannelIcon className="w-5 h-5" />
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="font-semibold text-xs text-charcoal-900">
+                            {channel.label || channel.type}
+                          </h4>
+                          <Badge variant="gold" size="xs">
+                            {channel.type}
+                          </Badge>
+                        </div>
+                        <span className="text-[11px] text-charcoal-500 font-mono block truncate">
+                          Value: {channel.value || '-'} &bull; Order: #{channel.sortOrder || idx + 1}
+                        </span>
+                        {channel.message ? (
+                          <span className="text-[10px] text-gold-800 italic block truncate">
+                            Note / prefill: &ldquo;{channel.message}&rdquo;
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                    <span className="text-[11px] text-charcoal-500 font-mono block">
-                      Value: {channel.value} &bull; Label: {channel.label}
-                    </span>
-                    {channel.defaultMessage && (
-                      <span className="text-[10px] text-gold-800 italic block">
-                        Prefilled text: "{channel.defaultMessage}"
-                      </span>
-                    )}
-                  </div>
-                </div>
 
-                <button
-                  onClick={() => {
-                    const filtered = supportChannels.filter((c) => c.id !== channel.id);
-                    setSupportChannels(filtered);
-                    contentService.updateSupportChannels(filtered);
-                    showToast('Channel removed', 'info');
-                  }}
-                  className="p-1.5 rounded-lg text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50"
-                  title="Remove Channel"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenChannelEdit(channel)}
+                        disabled={savingChannels}
+                        aria-label={`Edit ${channel.label}`}
+                        className="p-1.5 rounded-lg text-charcoal-500 hover:text-gold-700 hover:bg-gold-50 cursor-pointer"
+                        title="Edit Channel"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveChannel(channel.id)}
+                        disabled={savingChannels}
+                        aria-label={`Remove ${channel.label}`}
+                        className="p-1.5 rounded-lg text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50 cursor-pointer"
+                        title="Remove Channel"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -954,67 +1143,91 @@ export function ContentStudioPage() {
               </p>
             </div>
             <button
+              type="button"
               onClick={handleOpenFaqCreate}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors"
+              disabled={savingFaqs}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Add FAQ
             </button>
           </div>
 
-          <div className="space-y-3">
-            {faqs.map((faq, idx) => (
-              <div
-                key={faq.id}
-                className="p-4 rounded-xl border border-sand-300 bg-sand-50/40 flex items-start justify-between gap-4"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex flex-col gap-1 pt-0.5">
-                    <button
-                      onClick={() => handleReorderFaqs(idx, -1)}
-                      disabled={idx === 0}
-                      className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleReorderFaqs(idx, 1)}
-                      disabled={idx === faqs.length - 1}
-                      className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-bold text-xs text-charcoal-900">
-                        {faq.order}. {faq.question}
-                      </span>
-                      <Badge variant="gold" size="xs">
-                        {faq.category}
-                      </Badge>
+          {tabLoading ? (
+            <div className="py-10 text-center text-xs text-charcoal-500">
+              Loading FAQs...
+            </div>
+          ) : safeFaqs.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-sand-300 px-4 py-10 text-center text-xs text-charcoal-500">
+              No FAQs published yet. Click &ldquo;Add FAQ&rdquo; to publish questions for the mobile app.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {safeFaqs.map((faq, idx) => (
+                <div
+                  key={faq.id || idx}
+                  className="p-4 rounded-xl border border-sand-300 bg-sand-50/40 flex items-start justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="flex flex-col gap-1 pt-0.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleReorderFaqs(idx, -1)}
+                        disabled={idx === 0 || savingFaqs}
+                        aria-label={`Move FAQ ${idx + 1} up`}
+                        className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReorderFaqs(idx, 1)}
+                        disabled={idx === safeFaqs.length - 1 || savingFaqs}
+                        aria-label={`Move FAQ ${idx + 1} down`}
+                        className="p-1 text-charcoal-400 hover:text-charcoal-700 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <p className="text-xs text-charcoal-600 leading-relaxed">{faq.answer}</p>
+
+                    <div>
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <span className="font-bold text-xs text-charcoal-900">
+                          {idx + 1}. {faq.question}
+                        </span>
+                        {faq.category ? (
+                          <Badge variant="gold" size="xs">
+                            {faq.category}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-charcoal-600 leading-relaxed">{faq.answer}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenFaqEdit(faq)}
+                      disabled={savingFaqs}
+                      aria-label={`Edit FAQ ${idx + 1}`}
+                      className="p-1.5 rounded-lg text-charcoal-500 hover:text-gold-700 hover:bg-gold-50 cursor-pointer"
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteFaqId(faq.id)}
+                      disabled={savingFaqs}
+                      aria-label={`Delete FAQ ${idx + 1}`}
+                      className="p-1.5 rounded-lg text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <button
-                    onClick={() => handleOpenFaqEdit(faq)}
-                    className="p-1.5 rounded-lg text-charcoal-500 hover:text-gold-700 hover:bg-gold-50"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setDeleteFaqId(faq.id)}
-                    className="p-1.5 rounded-lg text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1024,8 +1237,9 @@ export function ContentStudioPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-sand-200 pb-4">
             <div className="flex items-center gap-3">
               <button
+                type="button"
                 onClick={() => setLegalType('terms')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
                   legalType === 'terms'
                     ? 'bg-gold-600 text-white shadow-sm'
                     : 'bg-sand-100 text-charcoal-700'
@@ -1034,8 +1248,9 @@ export function ContentStudioPage() {
                 Terms of Service
               </button>
               <button
+                type="button"
                 onClick={() => setLegalType('policy')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
                   legalType === 'policy'
                     ? 'bg-gold-600 text-white shadow-sm'
                     : 'bg-sand-100 text-charcoal-700'
@@ -1047,30 +1262,44 @@ export function ContentStudioPage() {
 
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setPreviewMarkdown(!previewMarkdown)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sand-300 text-xs font-medium text-charcoal-700 hover:bg-sand-100"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sand-300 text-xs font-medium text-charcoal-700 hover:bg-sand-100 cursor-pointer"
               >
                 <Eye className="w-4 h-4 text-gold-600" />
                 <span>{previewMarkdown ? 'Edit Clauses' : 'Live Preview'}</span>
               </button>
               <button
+                type="button"
                 onClick={handleSaveLegal}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                disabled={savingLegal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
               >
-                <Save className="w-4 h-4" /> Publish Revised Policy
+                <Save className="w-4 h-4" />
+                {savingLegal ? 'Publishing...' : 'Publish Revised Policy'}
               </button>
             </div>
           </div>
 
-          {previewMarkdown ? (
-            /* Live Side-by-Side or Full Markdown Preview */
+          {tabLoading ? (
+            <div className="py-10 text-center text-xs text-charcoal-500">
+              Loading legal clauses...
+            </div>
+          ) : previewMarkdown ? (
             <div className="p-6 rounded-xl bg-sand-50/60 border border-sand-200 space-y-6 max-h-[70vh] overflow-y-auto">
-              <h2 className="font-serif text-xl font-bold text-charcoal-900 text-center">
-                Tripuraa Sangrahah — {legalType === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
-              </h2>
+              <div className="text-center space-y-1">
+                <h2 className="font-serif text-xl font-bold text-charcoal-900">
+                  Tripuraa Sangrahah — {legalMeta.title || (legalType === 'terms' ? 'Terms of Service' : 'Privacy Policy')}
+                </h2>
+                {legalMeta.effectiveDate ? (
+                  <p className="text-[11px] text-charcoal-500">
+                    Effective: {legalMeta.effectiveDate}
+                  </p>
+                ) : null}
+              </div>
               <div className="space-y-4">
-                {legalSections.map((sec, idx) => (
-                  <div key={idx} className="space-y-1">
+                {safeLegalSections.map((sec, idx) => (
+                  <div key={sec.id || idx} className="space-y-1">
                     <h4 className="font-serif font-bold text-sm text-charcoal-900">{sec.title}</h4>
                     <p className="text-xs text-charcoal-700 leading-relaxed whitespace-pre-line">
                       {sec.content}
@@ -1080,24 +1309,24 @@ export function ContentStudioPage() {
               </div>
             </div>
           ) : (
-            /* Clause Sections Editor */
             <div className="space-y-4">
-              {legalSections.map((section, idx) => (
+              {safeLegalSections.map((section, idx) => (
                 <div
                   key={section.id || idx}
                   className="p-4 rounded-xl border border-sand-300 bg-sand-50/30 space-y-2"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <input
                       type="text"
-                      value={section.title}
+                      aria-label={`Clause ${idx + 1} title`}
+                      value={section.title || ''}
                       onChange={(e) => handleLegalSectionChange(idx, 'title', e.target.value)}
                       className="w-full sm:w-1/2 font-serif font-bold text-xs rounded-lg border border-sand-300 px-3 py-1.5 bg-white text-charcoal-900"
                     />
                     <button
                       type="button"
                       onClick={() => handleRemoveLegalSection(idx)}
-                      className="p-1 rounded text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50"
+                      className="p-1 rounded text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50 cursor-pointer"
                       title="Remove Clause"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -1106,7 +1335,8 @@ export function ContentStudioPage() {
 
                   <textarea
                     rows={4}
-                    value={section.content}
+                    aria-label={`Clause ${idx + 1} content`}
+                    value={section.content || ''}
                     onChange={(e) => handleLegalSectionChange(idx, 'content', e.target.value)}
                     className="w-full rounded-lg border border-sand-300 p-2 text-xs bg-white text-charcoal-800 leading-relaxed font-sans"
                   />
@@ -1116,7 +1346,7 @@ export function ContentStudioPage() {
               <button
                 type="button"
                 onClick={handleAddLegalSection}
-                className="w-full py-2.5 rounded-xl border border-dashed border-sand-400 hover:bg-sand-100 text-xs font-semibold text-gold-800 flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-2.5 rounded-xl border border-dashed border-sand-400 hover:bg-sand-100 text-xs font-semibold text-gold-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Append Additional Clause
               </button>
@@ -1135,23 +1365,14 @@ export function ContentStudioPage() {
       >
         <form onSubmit={handleSaveFaq} className="space-y-4 pt-2">
           <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
-              Category Tag
-            </label>
-            <input
-              type="text"
-              value={faqForm.category}
-              onChange={(e) => setFaqForm({ ...faqForm, category: e.target.value })}
-              placeholder="e.g. Authenticity, Care, Shipping..."
-              className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
+            <label
+              htmlFor="faqQuestion"
+              className="block text-xs font-semibold text-charcoal-800 mb-1"
+            >
               Question *
             </label>
             <input
+              id="faqQuestion"
               type="text"
               value={faqForm.question}
               onChange={(e) => setFaqForm({ ...faqForm, question: e.target.value })}
@@ -1162,10 +1383,14 @@ export function ContentStudioPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
+            <label
+              htmlFor="faqAnswer"
+              className="block text-xs font-semibold text-charcoal-800 mb-1"
+            >
               Answer *
             </label>
             <textarea
+              id="faqAnswer"
               rows={4}
               value={faqForm.answer}
               onChange={(e) => setFaqForm({ ...faqForm, answer: e.target.value })}
@@ -1185,9 +1410,10 @@ export function ContentStudioPage() {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold"
+              disabled={savingFaqs}
+              className="px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold"
             >
-              {editingFaq ? 'Save FAQ' : 'Create FAQ'}
+              {savingFaqs ? 'Saving...' : editingFaq ? 'Save FAQ' : 'Create FAQ'}
             </button>
           </div>
         </form>
@@ -1198,70 +1424,99 @@ export function ContentStudioPage() {
         isOpen={!!deleteFaqId}
         onClose={() => setDeleteFaqId(null)}
         onConfirm={confirmDeleteFaq}
+        isLoading={savingFaqs}
         title="Delete FAQ"
         description="Are you sure you wish to delete this question? It will be removed immediately from the mobile FAQ screen."
         confirmText="Confirm Delete"
       />
 
-      {/* Support Channel Modal */}
+      {/* Support Channel Create / Edit Modal */}
       <Modal
         isOpen={isChannelModalOpen}
         onClose={() => setIsChannelModalOpen(false)}
-        title="Add Support Concierge Channel"
+        title={editingChannel ? 'Edit Support Concierge Channel' : 'Add Support Concierge Channel'}
         subtitle="Shown in the mobile client support drawer"
         maxWidth="max-w-md"
       >
         <form onSubmit={handleSaveChannel} className="space-y-4 pt-2">
           <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
-              Platform Name *
+            <label
+              htmlFor="channelType"
+              className="block text-xs font-semibold text-charcoal-800 mb-1"
+            >
+              Channel Type *
+            </label>
+            <select
+              id="channelType"
+              value={channelForm.type}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                const meta = SUPPORT_TYPE_OPTIONS.find((opt) => opt.id === nextType);
+                setChannelForm((prev) => ({
+                  ...prev,
+                  type: nextType,
+                  label: editingChannel ? prev.label : meta?.defaultLabel || prev.label,
+                }));
+              }}
+              className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs bg-white"
+            >
+              {SUPPORT_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="channelLabel"
+              className="block text-xs font-semibold text-charcoal-800 mb-1"
+            >
+              Display Label *
             </label>
             <input
+              id="channelLabel"
               type="text"
-              value={channelForm.platform}
-              onChange={(e) => setChannelForm({ ...channelForm, platform: e.target.value })}
+              value={channelForm.label}
+              onChange={(e) => setChannelForm({ ...channelForm, label: e.target.value })}
               required
-              placeholder="e.g. WhatsApp Concierge"
+              placeholder="e.g. WhatsApp"
               className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
-              Contact Value (Phone / Username) *
+            <label
+              htmlFor="channelValue"
+              className="block text-xs font-semibold text-charcoal-800 mb-1"
+            >
+              Contact Value (Phone / Handle / Email) *
             </label>
             <input
+              id="channelValue"
               type="text"
               value={channelForm.value}
               onChange={(e) => setChannelForm({ ...channelForm, value: e.target.value })}
               required
-              placeholder="+919876543210"
+              placeholder="+916374174404"
               className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
-              Display Label
+            <label
+              htmlFor="channelMessage"
+              className="block text-xs font-semibold text-charcoal-800 mb-1"
+            >
+              Prefilled Message / Display Note
             </label>
             <input
+              id="channelMessage"
               type="text"
-              value={channelForm.label}
-              onChange={(e) => setChannelForm({ ...channelForm, label: e.target.value })}
-              placeholder="+91 98765 43210"
-              className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-charcoal-800 mb-1">
-              Prefilled WhatsApp Message
-            </label>
-            <input
-              type="text"
-              value={channelForm.defaultMessage}
-              onChange={(e) => setChannelForm({ ...channelForm, defaultMessage: e.target.value })}
-              placeholder="Namaste Tripuraa Sangrahah!"
+              value={channelForm.message}
+              onChange={(e) => setChannelForm({ ...channelForm, message: e.target.value })}
+              placeholder="Namaste, I would like to enquire about a saree."
               className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs"
             />
           </div>
@@ -1276,9 +1531,10 @@ export function ContentStudioPage() {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 text-white text-xs font-semibold"
+              disabled={savingChannels}
+              className="px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold"
             >
-              Add Channel
+              {savingChannels ? 'Saving...' : editingChannel ? 'Save Channel' : 'Add Channel'}
             </button>
           </div>
         </form>

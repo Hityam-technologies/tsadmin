@@ -518,7 +518,7 @@ export function RecentBillsView({
                           <span className="font-mono font-extrabold text-charcoal-900 text-sm block">
                             {formatINR(saree.numericPrice || saree.price)}
                           </span>
-                          {saree.mrp && (
+                          {Number(saree.numericMrp || saree.mrp) > Number(saree.numericPrice || saree.price) && (
                             <span className="text-[10px] text-charcoal-400 line-through font-mono">
                               {formatINR(saree.numericMrp || saree.mrp)}
                             </span>

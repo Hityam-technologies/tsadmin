@@ -130,6 +130,11 @@ export function CartDrawer({
                 <h4 className="text-xs sm:text-sm font-semibold text-charcoal-900 truncate mt-1">
                   {item.title}
                 </h4>
+                {!item.isCustom && Number(item.mrp) > Number(item.price) && (
+                  <span className="text-[10px] text-charcoal-400 line-through font-mono">
+                    MRP {formatINR(item.mrp)}
+                  </span>
+                )}
               </div>
 
               {/* Quantity Controls */}

@@ -14,10 +14,11 @@ const lazyNamed = (loader, name) => lazy(() => loader().then((mod) => ({ default
 
 const DashboardPage = lazyNamed(() => import('./pages/DashboardPage'), 'DashboardPage');
 const SareesPage = lazyNamed(() => import('./pages/SareesPage'), 'SareesPage');
+const BanglesPage = lazyNamed(() => import('./pages/BanglesPage'), 'BanglesPage');
 const CategoriesPage = lazyNamed(() => import('./pages/CategoriesPage'), 'CategoriesPage');
 const EnquiriesPage = lazyNamed(() => import('./pages/EnquiriesPage'), 'EnquiriesPage');
 const UsersPage = lazyNamed(() => import('./pages/UsersPage'), 'UsersPage');
-const TryOnAIPage = lazyNamed(() => import('./pages/TryOnAIPage'), 'TryOnAIPage');
+const BangleStudioPage = lazyNamed(() => import('./pages/BangleStudioPage'), 'BangleStudioPage');
 const OrdersPage = lazyNamed(() => import('./pages/OrdersPage'), 'OrdersPage');
 const CouponsPage = lazyNamed(() => import('./pages/CouponsPage'), 'CouponsPage');
 const ReferralsPage = lazyNamed(() => import('./pages/ReferralsPage'), 'ReferralsPage');
@@ -90,17 +91,19 @@ export function App() {
               >
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="sarees" element={<SareesPage />} />
+                <Route path="bangles" element={<BanglesPage />} />
                 <Route path="categories" element={<CategoriesPage />} />
                 <Route path="enquiries" element={<EnquiriesPage />} />
                 <Route path="users" element={<UsersPage />} />
                 <Route path="orders" element={<OrdersPage />} />
                 <Route path="coupons" element={<CouponsPage />} />
                 <Route path="referrals" element={<ReferralsPage />} />
-                <Route path="try-on" element={<TryOnAIPage />} />
-                <Route path="try-on-ai" element={<Navigate to="/try-on" replace />} />
-                <Route path="try-on-usage" element={<Navigate to="/try-on" replace />} />
-                <Route path="try-on-usage/:userId" element={<Navigate to="/try-on" replace />} />
-                <Route path="try-on-moderation" element={<Navigate to="/try-on" replace />} />
+                <Route path="bangle-studio" element={<BangleStudioPage />} />
+                <Route path="try-on" element={<Navigate to="/bangle-studio" replace />} />
+                <Route path="try-on-ai" element={<Navigate to="/bangle-studio" replace />} />
+                <Route path="try-on-usage" element={<Navigate to="/bangle-studio" replace />} />
+                <Route path="try-on-usage/:userId" element={<Navigate to="/bangle-studio" replace />} />
+                <Route path="try-on-moderation" element={<Navigate to="/bangle-studio" replace />} />
                 <Route path="content" element={<ContentStudioPage />} />
                 <Route path="settings" element={<SystemSettingsPage />} />
                 <Route path="audit-logs" element={<AuditLogsPage />} />

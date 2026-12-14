@@ -193,15 +193,16 @@ export function BillingWorkspacePage() {
         ...prev,
         {
           sareeId: product.id,
-          productCode: product.productCode || '100001',
+          productType: product.productType || 'saree',
+          productCode: product.productCode || '',
           title: product.title,
           weave: product.weave || '',
           fabric: product.fabric || '',
           price: product.numericPrice || product.price,
-          mrp: product.numericMrp || product.mrp || product.price,
+          mrp: product.numericMrp || product.mrp || product.numericPrice || product.price,
           quantity: 1,
           image: (product.images && product.images[0]) || product.image,
-          hsnCode: '5007',
+          hsnCode: product.productType === 'bangle' ? '7117' : '5007',
           discount: 0,
           subtotal: product.numericPrice || product.price,
         },
@@ -450,7 +451,7 @@ export function BillingWorkspacePage() {
               }`}
             >
               <Search className={`w-4 h-4 ${phonePane === 'sarees' ? 'text-gold-400' : 'text-charcoal-400'}`} />
-              Sarees
+              Catalog
             </button>
             <button
               type="button"

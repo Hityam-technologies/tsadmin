@@ -57,7 +57,7 @@ export function CategoriesPage() {
     setEditingCategory(category);
     setFormData({
       label: category.label,
-      slug: category.slug,
+      slug: category.slug || category.id || '',
       description: category.description || '',
       image: category.image,
       isActive: category.isActive,
@@ -177,7 +177,7 @@ export function CategoriesPage() {
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button
                   onClick={() => handleReorder(index, -1)}
-                  disabled={index === 0}
+                  disabled={index === 0 || category.id === 'all'}
                   className="p-1 rounded hover:bg-sand-100 disabled:opacity-20 text-charcoal-500"
                   title="Move story left / up"
                 >
@@ -185,7 +185,7 @@ export function CategoriesPage() {
                 </button>
                 <button
                   onClick={() => handleReorder(index, 1)}
-                  disabled={index === categories.length - 1}
+                  disabled={index === categories.length - 1 || category.id === 'all'}
                   className="p-1 rounded hover:bg-sand-100 disabled:opacity-20 text-charcoal-500"
                   title="Move story right / down"
                 >
@@ -215,14 +215,18 @@ export function CategoriesPage() {
                     {category.isActive ? 'Active' : 'Hidden'}
                   </Badge>
                   <span className="text-[10px] text-charcoal-400 font-mono">
-                    /{category.slug}
+                    /{category.slug || category.id}
                   </span>
                 </div>
                 <p className="text-xs text-charcoal-500 line-clamp-1 mt-0.5">
                   {category.description || '-'}
                 </p>
                 <span className="text-[11px] text-gold-700 font-medium">
-                  Order Index: #{category.order} &bull; {category.itemCount || 0} Weaves Listed
+                  {category.id === 'all'
+                    ? 'Story image for every weave. This circle stays first in the shop.'
+                    : category.id === 'bangles'
+                      ? 'Dedicated Bangles Catalog'
+                      : `Order Index: #${category.order ?? category.sortOrder ?? 0} • ${category.itemCount || 0} Weaves Listed`}
                 </span>
               </div>
             </div>
@@ -257,13 +261,15 @@ export function CategoriesPage() {
                 <Edit className="w-4 h-4" />
               </button>
 
-              <button
-                onClick={() => handleDelete(category.id)}
-                className="p-1.5 rounded-lg text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50"
-                title="Delete Category"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {category.id === 'all' ? null : (
+                <button
+                  onClick={() => handleDelete(category.id)}
+                  className="p-1.5 rounded-lg text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50"
+                  title="Delete Category"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -301,8 +307,14 @@ export function CategoriesPage() {
               value={formData.slug}
               onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
               placeholder="kanchipuram"
-              className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
+              disabled={editingCategory?.id === 'all'}
+              className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500 disabled:bg-sand-50 disabled:text-charcoal-500"
             />
+            {editingCategory?.id === 'all' ? (
+              <p className="mt-1 text-[11px] text-charcoal-500">
+                All stays the first story circle and shows every weave. Change the photo, not the id.
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -313,7 +325,7 @@ export function CategoriesPage() {
               type="url"
               value={formData.image}
               onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-              placeholder="https://ik.imagekit.io/..."
+              placeholder="https://….r2.dev/categories/cover.jpg"
               className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs focus:border-gold-500"
             />
             <label className="mt-2 inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-gold-600 text-white text-xs font-semibold cursor-pointer">
@@ -335,7 +347,7 @@ export function CategoriesPage() {
                     return;
                   }
                   setFormData((current) => ({ ...current, image: res.data.url }));
-                  showToast('Cover stored in ImageKit', 'success');
+                  showToast('Cover stored in R2', 'success');
                 }}
               />
             </label>

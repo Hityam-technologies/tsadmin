@@ -34,7 +34,10 @@ export function ProductCatalog({
       (item.fabric || '').toLowerCase().includes(q);
 
     const matchesCategory =
-      selectedCategory === 'all' || item.category === selectedCategory;
+      selectedCategory === 'all' ||
+      (selectedCategory === 'bangles'
+        ? item.productType === 'bangle'
+        : item.category === selectedCategory);
 
     return matchesQuery && matchesCategory;
   });
@@ -81,7 +84,7 @@ export function ProductCatalog({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search sarees by title, code, weave..."
+              placeholder="Search sarees & bangles by title, code, weave..."
               className="block w-full rounded-xl border border-sand-300 pl-10 pr-10 py-2.5 text-xs sm:text-sm text-charcoal-900 placeholder:text-charcoal-400 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500 transition-colors font-medium bg-white shadow-2xs"
             />
             {search && (
@@ -104,11 +107,11 @@ export function ProductCatalog({
               selectedCategory === 'all'
                 ? 'bg-charcoal-900 text-white shadow-xs'
                 : 'bg-sand-50 hover:bg-white text-charcoal-700 hover:text-charcoal-900 border border-sand-200 shadow-2xs'
-            }`}
+            }`} 
           >
-            All Weaves
+            All Items
           </button>
-          {categories.map((cat) => (
+          {categories.filter((cat) => cat.id !== 'all').map((cat) => (
             <button
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
@@ -140,7 +143,7 @@ export function ProductCatalog({
         ) : error ? (
           <div className="flex flex-col items-center justify-center h-48 text-center p-6 bg-sand-50/60 rounded-2xl border border-dashed border-sand-300">
             <AlertCircle className="w-8 h-8 text-charcoal-400 mb-2" />
-            <p className="text-sm font-bold text-charcoal-800">The saree list could not be loaded</p>
+            <p className="text-sm font-bold text-charcoal-800">The product catalog could not be loaded</p>
             <p className="text-xs text-charcoal-500 mt-1 max-w-sm">{error}</p>
             {onRetry && (
               <button
@@ -155,9 +158,9 @@ export function ProductCatalog({
         ) : filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-center p-6 bg-sand-50/60 rounded-2xl border border-dashed border-sand-300">
             <AlertCircle className="w-8 h-8 text-charcoal-400 mb-2" />
-            <p className="text-sm font-bold text-charcoal-800">No Sarees Found</p>
+            <p className="text-sm font-bold text-charcoal-800">No Products Found</p>
             <p className="text-xs text-charcoal-500 mt-1 max-w-sm">
-              Try searching by 6-digit ID (e.g. 100001), weave type, or reset the filters.
+              Try searching by SKU code, title, weave, or reset the filters.
             </p>
             <button
               onClick={() => {
@@ -205,11 +208,17 @@ export function ProductCatalog({
                   )}
 
                   {/* Top Bar Badges (Floating on Image) */}
-                  <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between z-20 pointer-events-none">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-charcoal-950/80 text-white backdrop-blur-md border border-white/15 shadow-sm">
-                      #{product.productCode || '100001'}
-                    </span>
-
+                  <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-1.5 z-20 pointer-events-none">
+                    {product.productCode ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-charcoal-950/80 text-white backdrop-blur-md border border-white/15 shadow-sm">
+                        #{product.productCode}
+                      </span>
+                    ) : <span />}
+                    {product.productType === 'bangle' && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-gold-500/90 text-charcoal-950 shadow-sm">
+                        Bangle
+                      </span>
+                    )}
                   </div>
 
                   {/* Bottom Gradient Overlay (Smoothly fades in from bottom) */}
@@ -233,8 +242,15 @@ export function ProductCatalog({
 
                     {/* Price & Add Button */}
                     <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-1.5">
-                      <span className="text-sm sm:text-base font-extrabold text-gold-300 font-mono drop-shadow-sm">
-                        {formatINR(product.numericPrice || product.price)}
+                      <span className="min-w-0">
+                        <span className="text-sm sm:text-base font-extrabold text-gold-300 font-mono drop-shadow-sm block">
+                          {formatINR(product.numericPrice || product.price)}
+                        </span>
+                        {Number(product.numericMrp || product.mrp) > Number(product.numericPrice || product.price) && (
+                          <span className="text-[10px] text-white/70 line-through font-mono block">
+                            {formatINR(product.numericMrp || product.mrp)}
+                          </span>
+                        )}
                       </span>
 
                       <button

@@ -120,7 +120,10 @@ export function DashboardPage() {
     {
       title: 'Master Saree Catalog',
       value: showCount(counts?.totalSarees),
-      change: '-',
+      change:
+        typeof counts?.totalBangles === 'number'
+          ? `${counts.totalBangles.toLocaleString('en-IN')} bangles in Bangles Catalog`
+          : '-',
       path: '/sarees',
       icon: ShoppingBag,
       badgeColor: 'bg-saffron-500',
@@ -134,10 +137,10 @@ export function DashboardPage() {
       badgeColor: 'bg-maroon-500',
     },
     {
-      title: 'AI Try-On Drape Looks',
-      value: showCount(counts?.savedLooks),
+      title: 'Bangle Studio Looks',
+      value: showCount(counts?.bangleStudioLooks),
       change: '-',
-      path: '/try-on',
+      path: '/bangle-studio',
       icon: Zap,
       badgeColor: 'bg-gold-600',
     },
@@ -152,7 +155,7 @@ export function DashboardPage() {
             Store Dashboard
           </h1>
           <p className="text-xs sm:text-sm font-medium text-charcoal-500 mt-0.5">
-            Tripuraa Sangrahah mobile catalog, virtual try-on activity & concierge support.
+            Tripuraa Sangrahah mobile catalog, bangle studio activity & concierge support.
           </p>
         </div>
 
@@ -207,14 +210,14 @@ export function DashboardPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-lg font-bold text-charcoal-900 tracking-tight">
-                    Customer Engagement & Try-On
+                    Customer Engagement & Bangle Studio
                   </h2>
                   <span className="px-2 py-0.5 rounded-full bg-sand-50 border border-sand-200 text-[10px] font-bold text-charcoal-600 uppercase tracking-wider">
                     6 Months
                   </span>
                 </div>
                 <p className="text-xs text-charcoal-500 mt-0.5 font-medium">
-                  Mobile wardrobe activity: AI virtual fittings vs wishlisted sarees
+                  Mobile wardrobe activity: bangle wrist sessions vs wishlisted pieces
                 </p>
               </div>
 
@@ -226,7 +229,7 @@ export function DashboardPage() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#BF5B21]" />
-                  <span className="text-charcoal-700">AI Try-On</span>
+                  <span className="text-charcoal-700">Bangle sessions</span>
                 </div>
               </div>
             </div>
@@ -240,9 +243,9 @@ export function DashboardPage() {
                 </span>
               </div>
               <div>
-                <span className="text-[10px] text-charcoal-500 font-semibold block">AI Try-On Drapes</span>
+                <span className="text-[10px] text-charcoal-500 font-semibold block">Bangle sessions</span>
                 <span className="text-sm sm:text-base font-extrabold text-saffron-600 font-mono">
-                  {monthlyTrends.length ? sumTrend('tryOnLooks').toLocaleString('en-IN') : '-'}
+                  {monthlyTrends.length ? sumTrend('bangleSessions').toLocaleString('en-IN') : '-'}
                 </span>
               </div>
               <div>
@@ -296,8 +299,8 @@ export function DashboardPage() {
                   />
                   <Area
                     type="monotone"
-                    dataKey="tryOnLooks"
-                    name="AI Try-On Looks"
+                    dataKey="bangleSessions"
+                    name="Bangle sessions"
                     stroke="#BF5B21"
                     strokeWidth={2.5}
                     fillOpacity={1}
@@ -310,7 +313,7 @@ export function DashboardPage() {
           </div>
 
           <div className="mt-3 pt-2.5 border-t border-sand-100 flex items-center justify-between text-xs font-semibold text-charcoal-500">
-            <span>Customer app Wardrobe & Virtual Try-On telemetry</span>
+            <span>Customer app wardrobe and bangle studio</span>
             <span className="text-saffron-700 font-bold">-</span>
           </div>
         </div>
@@ -322,14 +325,14 @@ export function DashboardPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-lg font-bold text-charcoal-900 tracking-tight">
-                    Saree Catalog by Weave Category
+                    Catalog Valuation by Category
                   </h2>
                   <span className="px-2 py-0.5 rounded-full bg-sand-50 border border-sand-200 text-[10px] font-bold text-charcoal-600 uppercase tracking-wider">
                     Retail Value
                   </span>
                 </div>
                 <p className="text-xs text-charcoal-500 mt-0.5 font-medium">
-                  Inventory value across Kanchipuram, Banarasi, Paithani & Bridal
+                  Inventory value across Saree categories &amp; Bangles
                 </p>
               </div>
 

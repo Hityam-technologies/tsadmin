@@ -4,11 +4,13 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { BrandGradientBackground } from '../common/BrandGradientBackground';
 import { BrandLogo } from '../common/BrandLogo';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 import {
   LayoutDashboard,
   Layers,
   Sparkles,
   ShoppingBag,
+  CircleDot,
   Users,
   FileText,
   Sliders,
@@ -79,13 +81,14 @@ export function AdminLayout({ children }) {
     const path = location.pathname;
     if (path === '/') return 'Dashboard';
     if (path.startsWith('/sarees')) return 'Sarees';
+    if (path.startsWith('/bangles')) return 'Bangles';
     if (path.startsWith('/categories')) return 'Categories';
     if (path.startsWith('/enquiries')) return 'Enquiries';
     if (path.startsWith('/users')) return 'Customers';
     if (path.startsWith('/orders')) return 'Orders';
     if (path.startsWith('/coupons')) return 'Coupons';
     if (path.startsWith('/referrals')) return 'Referrals';
-    if (path.startsWith('/try-on')) return 'Try-On';
+    if (path.startsWith('/bangle-studio') || path.startsWith('/try-on')) return 'Bangle Studio';
     if (path.startsWith('/content')) return 'Content';
     if (path.startsWith('/settings')) return 'Settings';
     if (path.startsWith('/audit-logs')) return 'Audit';
@@ -109,6 +112,12 @@ export function AdminLayout({ children }) {
       label: 'Saree Catalog',
       path: '/sarees',
       icon: ShoppingBag,
+      allowed: true,
+    },
+    {
+      label: 'Bangles Catalog',
+      path: '/bangles',
+      icon: CircleDot,
       allowed: true,
     },
     {
@@ -148,8 +157,8 @@ export function AdminLayout({ children }) {
       allowed: true,
     },
     {
-      label: 'Try-On',
-      path: '/try-on',
+      label: 'Bangle Studio',
+      path: '/bangle-studio',
       icon: Zap,
       allowed: true,
     },
@@ -420,7 +429,9 @@ export function AdminLayout({ children }) {
 
         {/* Main Content Router Outlet */}
         <main className="flex-1 min-w-0">
-          {children || <Outlet />}
+          <ErrorBoundary key={location.pathname}>
+            {children || <Outlet />}
+          </ErrorBoundary>
         </main>
       </div>
       </div>

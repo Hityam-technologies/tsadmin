@@ -309,37 +309,44 @@ export function UsersPage() {
               </div>
             )}
 
-            {/* Wishlist Sarees */}
+            {/* Wishlist Items (Sarees & Bangles) */}
             <div>
               <div className="flex items-center gap-2 mb-3">
                 <Heart className="w-4 h-4 text-saffron-600 fill-saffron-100" />
                 <span className="text-xs font-bold uppercase tracking-wider text-charcoal-700">
-                  Customer Wishlisted Sarees ({selectedUser.wishlistSarees?.length || 0})
+                  Customer Wishlisted Items ({selectedUser.wishlistSarees?.length || 0})
                 </span>
               </div>
 
               {selectedUser.wishlistSarees && selectedUser.wishlistSarees.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {selectedUser.wishlistSarees.map((saree) => (
+                  {selectedUser.wishlistSarees.map((item) => (
                     <div
-                      key={saree.id}
+                      key={item.id}
                       className="p-3 rounded-xl bg-white border border-sand-200 flex items-center gap-3 shadow-sm"
                     >
-                      {saree.image ? (
+                      {item.image ? (
                         <img
-                          src={saree.image}
-                          alt={saree.title || '-'}
+                          src={item.image}
+                          alt={item.title || '-'}
                           className="w-10 h-12 rounded object-cover ring-1 ring-sand-300"
                         />
                       ) : (
                         <span className="w-10 h-12 rounded ring-1 ring-sand-300 flex items-center justify-center text-charcoal-400">-</span>
                       )}
                       <div className="min-w-0 flex-1">
-                        <span className="font-medium text-xs text-charcoal-900 block truncate">
-                          {saree.title}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium text-xs text-charcoal-900 block truncate">
+                            {item.title}
+                          </span>
+                          {item.productType === 'bangle' && (
+                            <Badge variant="gold" size="xs">
+                              Bangle
+                            </Badge>
+                          )}
+                        </div>
                         <span className="text-[11px] text-gold-700 font-semibold block">
-                          {saree.price}
+                          {item.price}
                         </span>
                       </div>
                     </div>

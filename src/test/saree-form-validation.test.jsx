@@ -39,7 +39,6 @@ describe('Saree Form Validation & Catalog Operations', () => {
           ...body,
           id: `saree-${Date.now()}`,
           price: formatInr(body.numericPrice),
-          mrp: formatInr(body.numericMrp),
         };
         db.set(created.id, created);
         return { ok: true, status: 201, json: async () => ({ success: true, data: created }) };
@@ -111,7 +110,7 @@ describe('Saree Form Validation & Catalog Operations', () => {
     expect(res.success).toBe(true);
     expect(res.data.id).toBeDefined();
     expect(res.data.price).toBe('₹42,000');
-    expect(res.data.mrp).toBe('₹49,000');
+    expect(res.data.numericMrp).toBe(49000);
     expect(res.data.title).toBe('Aura of Ayodhya Banarasi Katan Silk');
   });
 
