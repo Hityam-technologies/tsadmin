@@ -22,8 +22,7 @@ export const bangleStudioService = {
     Object.entries(params || {}).forEach(([key, value]) => {
       if (value) query.set(key, String(value));
     });
-    const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
-      || (typeof window !== 'undefined' ? window.location.origin : '');
+    const base = typeof window !== 'undefined' ? window.location.origin : '';
     const response = await authorizedFetch(`${base}/api/v1/admin/bangle-studio/export?${query.toString()}`);
     if (!response.ok) throw new Error('The studio file could not be downloaded.');
     return response.blob();

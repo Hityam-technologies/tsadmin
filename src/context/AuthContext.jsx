@@ -1,21 +1,20 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/authService';
 import {
+  listenForSessionChanges,
   restoreAdminSession,
   setSessionLostHandler,
   startAdminSessionKeeper,
   stopAdminSessionKeeper,
-  syncSessionFromStorage,
 } from '../services/apiClient';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser());
-
+  const [currentUser, setCurrentUser] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
-  // A saved sign-in is shown at once. The cookie refresh runs behind it.
-  const [isRestoring, setIsRestoring] = useState(!authService.getCurrentUser());
+  // The access token is only in memory, so every reload asks the refresh cookie first.
+  const [isRestoring, setIsRestoring] = useState(true);
 
   useEffect(() => {
     let live = true;
@@ -24,25 +23,30 @@ export function AuthProvider({ children }) {
     });
     restoreAdminSession()
       .then((user) => {
-        if (live && user) setCurrentUser(user);
+        if (live) setCurrentUser(user || null);
       })
       .finally(() => {
         if (live) setIsRestoring(false);
       });
 
-    // A sign-in or sign-out in one tab updates the others without a reload.
-    const onStorage = (event) => {
-      if (event.key && event.key !== 'tsadmin.session') return;
+    const stopListening = listenForSessionChanges((type) => {
       if (!live) return;
-      setCurrentUser(syncSessionFromStorage());
-    };
-    window.addEventListener('storage', onStorage);
+      if (type === 'signed-out') {
+        setCurrentUser(null);
+        return;
+      }
+      if (type === 'signed-in') {
+        restoreAdminSession().then((user) => {
+          if (live) setCurrentUser(user || null);
+        });
+      }
+    });
 
     return () => {
       live = false;
       setSessionLostHandler(null);
       stopAdminSessionKeeper();
-      window.removeEventListener('storage', onStorage);
+      stopListening();
     };
   }, []);
 
@@ -56,7 +60,7 @@ export function AuthProvider({ children }) {
     try {
       const result = await authService.login(email, password);
       if (result.success) {
-        setCurrentUser(result.data?.user ? { ...result.data.user, role: result.data.user.role || 'admin' } : authService.getCurrentUser());
+        setCurrentUser(result.data?.user ? { ...result.data.user, role: result.data.user.role || 'super_admin' } : authService.getCurrentUser());
         return { success: true };
       }
       return { success: false, error: result.error?.message || 'Login failed' };

@@ -73,8 +73,13 @@ export default async function handler(req, res) {
     });
 
     const cookies = typeof upstream.headers.getSetCookie === 'function'
-      ? upstream.headers.getSetCookie()
+      ? [...upstream.headers.getSetCookie()]
       : [];
+    // Some runtimes only expose one combined Set-Cookie header. Keep the sign-in cookie either way.
+    if (!cookies.length) {
+      const combined = upstream.headers.get('set-cookie');
+      if (combined) cookies.push(combined);
+    }
 
     upstream.headers.forEach((value, key) => {
       const name = key.toLowerCase();

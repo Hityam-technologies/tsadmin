@@ -41,7 +41,11 @@ describe('admin session refresh', () => {
     const res = await apiRequest('/admin/sarees');
     expect(res.success).toBe(true);
     expect(tokenStore.getToken()).toBe('fresh-access');
+    expect(localStorage.getItem('tsadmin.session')).toBe(null);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/admin/auth/refresh'))).toBe(true);
+    expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith(window.location.origin))).toBe(true);
+    const refreshCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/admin/auth/refresh'));
+    expect(refreshCall[1].credentials).toBe('include');
   });
 
   it('keeps the saved sign-in when refresh cannot reach the server', async () => {

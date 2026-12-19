@@ -1,5 +1,9 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const TOKEN_KEY = 'ts_billing_access_token';
+
+function apiOrigin() {
+  if (typeof window !== 'undefined') return window.location.origin;
+  return 'http://localhost:5000';
+}
 
 export function readBillingToken() {
   if (typeof localStorage === 'undefined') return '';
@@ -21,8 +25,7 @@ export function writeBillingToken(token) {
 }
 
 function buildUrl(path, query) {
-  const base = API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5000');
-  const url = new URL(`/api/v1/billing${path}`, base);
+  const url = new URL(`/api/v1/billing${path}`, apiOrigin());
   Object.entries(query || {}).forEach(([key, value]) => {
     if (value === undefined || value === null || value === '' || value === 'all') return;
     url.searchParams.set(key, String(value));
