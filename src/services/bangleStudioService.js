@@ -1,4 +1,4 @@
-import { apiRequest, tokenStore } from './apiClient';
+import { apiRequest, authorizedFetch } from './apiClient';
 
 const empty = {
   items: [],
@@ -24,13 +24,7 @@ export const bangleStudioService = {
     });
     const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
       || (typeof window !== 'undefined' ? window.location.origin : '');
-    const response = await fetch(`${base}/api/v1/admin/bangle-studio/export?${query.toString()}`, {
-      headers: {
-        'X-Requested-With': 'XMLHttpRequest',
-        ...(tokenStore.getToken() ? { Authorization: `Bearer ${tokenStore.getToken()}` } : {}),
-      },
-      credentials: 'include',
-    });
+    const response = await authorizedFetch(`${base}/api/v1/admin/bangle-studio/export?${query.toString()}`);
     if (!response.ok) throw new Error('The studio file could not be downloaded.');
     return response.blob();
   },

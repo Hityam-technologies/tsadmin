@@ -100,6 +100,25 @@ export function rememberAdmin(user) {
 
 let refreshFlight = null;
 let sessionClosed = false;
+let keeperTimer = null;
+
+function accessTokenExpiresAt(token) {
+  try {
+    const payload = String(token || '').split('.')[1];
+    if (!payload) return 0;
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const json = JSON.parse(atob(normalized));
+    return Number(json.exp) * 1000 || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function tokenNeedsRefresh() {
+  const expiresAt = accessTokenExpiresAt(tokenStore.getToken());
+  if (!expiresAt) return !tokenStore.getToken();
+  return expiresAt - Date.now() < 2 * 60 * 1000;
+}
 
 export function closeAdminSession() {
   sessionClosed = true;
@@ -125,39 +144,71 @@ function buildUrl(endpoint, query) {
   return url.toString();
 }
 
-async function refreshAdminSession() {
-  if (!refreshFlight) {
-    const tokenAtStart = tokenStore.getToken();
-    refreshFlight = fetch(buildUrl('/api/v1/admin/auth/refresh'), {
+async function renewAdminSession() {
+  // Another tab may already have saved a newer access token.
+  syncSessionFromStorage();
+  let response;
+  try {
+    response = await fetch(buildUrl('/api/v1/admin/auth/refresh'), {
       method: 'POST',
       credentials: 'include',
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    })
-      .then(async (response) => {
-        const json = await response.json().catch(() => ({}));
-        if (sessionClosed || !response.ok || !json?.data?.token) {
-          if (sessionClosed || (!tokenAtStart && tokenStore.getToken() === tokenAtStart)) {
-            tokenStore.clear();
-            sessionLostHandler?.();
-          }
-          return sessionClosed ? null : tokenStore.getUser();
-        }
-        if (sessionClosed) return null;
-        tokenStore.setToken(json.data.token);
-        return rememberAdmin(json.data.user);
-      })
-      .catch(() => {
-        if (sessionClosed || (!tokenAtStart && tokenStore.getToken() === tokenAtStart)) {
-          tokenStore.clear();
-          sessionLostHandler?.();
-        }
-        return sessionClosed ? null : tokenStore.getUser();
-      })
-      .finally(() => {
-        refreshFlight = null;
-      });
+    });
+  } catch {
+    // A sleeping server or a dropped network call is not a sign-out.
+    return tokenStore.getUser();
+  }
+  const json = await response.json().catch(() => ({}));
+  if (sessionClosed) return null;
+  if (response.status === 401) {
+    tokenStore.clear();
+    sessionLostHandler?.();
+    return null;
+  }
+  if (!response.ok || !json?.data?.token) {
+    return tokenStore.getUser();
+  }
+  tokenStore.setToken(json.data.token);
+  return rememberAdmin(json.data.user);
+}
+
+async function refreshAdminSession() {
+  if (!refreshFlight) {
+    const run = () => renewAdminSession();
+    refreshFlight = (
+      typeof navigator !== 'undefined' && navigator.locks?.request
+        ? navigator.locks.request('tsadmin-refresh', run)
+        : run()
+    ).finally(() => {
+      refreshFlight = null;
+    });
   }
   return refreshFlight;
+}
+
+function onAdminVisible() {
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  if (sessionClosed || !tokenStore.getUser()) return;
+  if (tokenNeedsRefresh()) refreshAdminSession();
+}
+
+export function startAdminSessionKeeper() {
+  stopAdminSessionKeeper();
+  onAdminVisible();
+  keeperTimer = setInterval(onAdminVisible, 60 * 1000);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onAdminVisible);
+  }
+}
+
+export function stopAdminSessionKeeper() {
+  if (keeperTimer) {
+    clearInterval(keeperTimer);
+    keeperTimer = null;
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onAdminVisible);
+  }
 }
 
 async function realRequest(endpoint, options = {}, retried = false) {
@@ -191,12 +242,11 @@ async function realRequest(endpoint, options = {}, retried = false) {
     !endpoint.includes('/auth/refresh')
   ) {
     const tokenBeforeRefresh = tokenStore.getToken();
-    const user = await refreshAdminSession();
-    if (user && tokenStore.getToken() && tokenStore.getToken() !== tokenBeforeRefresh) {
+    await refreshAdminSession();
+    if (tokenStore.getToken() && tokenStore.getToken() !== tokenBeforeRefresh) {
       return realRequest(endpoint, options, true);
     }
-    tokenStore.clear();
-    sessionLostHandler?.();
+    if (!tokenStore.getToken()) sessionLostHandler?.();
   }
 
   const json = await response.json().catch(() => ({}));
@@ -216,4 +266,24 @@ export async function apiRequest(endpoint, options = {}) {
 
 export async function restoreAdminSession() {
   return refreshAdminSession();
+}
+
+/** File downloads use the same refresh flow as the rest of the admin panel. */
+export async function authorizedFetch(url, options = {}) {
+  const send = () => fetch(url, {
+    ...options,
+    credentials: 'include',
+    headers: {
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(tokenStore.getToken() ? { Authorization: `Bearer ${tokenStore.getToken()}` } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  let response = await send();
+  if (response.status === 401 && !sessionClosed) {
+    const before = tokenStore.getToken();
+    await refreshAdminSession();
+    if (tokenStore.getToken() && tokenStore.getToken() !== before) response = await send();
+  }
+  return response;
 }

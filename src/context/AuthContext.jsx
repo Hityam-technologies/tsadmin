@@ -3,6 +3,8 @@ import { authService } from '../services/authService';
 import {
   restoreAdminSession,
   setSessionLostHandler,
+  startAdminSessionKeeper,
+  stopAdminSessionKeeper,
   syncSessionFromStorage,
 } from '../services/apiClient';
 
@@ -39,9 +41,15 @@ export function AuthProvider({ children }) {
     return () => {
       live = false;
       setSessionLostHandler(null);
+      stopAdminSessionKeeper();
       window.removeEventListener('storage', onStorage);
     };
   }, []);
+
+  useEffect(() => {
+    if (currentUser) startAdminSessionKeeper();
+    else stopAdminSessionKeeper();
+  }, [currentUser]);
 
   const login = async (email, password) => {
     setIsLoading(true);

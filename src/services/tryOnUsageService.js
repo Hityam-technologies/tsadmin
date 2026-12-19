@@ -1,4 +1,4 @@
-import { apiRequest, tokenStore } from './apiClient';
+import { apiRequest, authorizedFetch } from './apiClient';
 
 const empty = {
   items: [],
@@ -53,13 +53,7 @@ export const tryOnUsageService = {
     Object.entries(params || {}).forEach(([key, value]) => {
       if (value) query.set(key, String(value));
     });
-    const response = await fetch(`/api/v1/admin/try-on/users/export?${query.toString()}`, {
-      headers: {
-        'X-Requested-With': 'XMLHttpRequest',
-        ...(tokenStore.getToken() ? { Authorization: `Bearer ${tokenStore.getToken()}` } : {}),
-      },
-      credentials: 'include',
-    });
+    const response = await authorizedFetch(`/api/v1/admin/try-on/users/export?${query.toString()}`);
     if (!response.ok) throw new Error('The usage file could not be downloaded.');
     return response.blob();
   },

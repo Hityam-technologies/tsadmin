@@ -7,6 +7,7 @@ import { CustomerAvatar } from '../components/common/CustomerAvatar';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
+  { id: 'PENDING_PAYMENT', label: 'Awaiting payment' },
   { id: 'CONFIRMED', label: 'Confirmed' },
   { id: 'PROCESSING', label: 'Packaging' },
   { id: 'IN_TRANSIT', label: 'Out for delivery' },
@@ -19,6 +20,16 @@ const NEXT = {
   PROCESSING: { status: 'IN_TRANSIT', label: 'Send for delivery' },
   IN_TRANSIT: { status: 'DELIVERED', label: 'Mark delivered' },
 };
+
+function paymentLabel(order) {
+  if (order?.paymentStatus === 'PAY_ON_DELIVERY') return 'Cash on delivery';
+  if (order?.paymentStatus === 'PAID') return 'Paid online';
+  if (order?.paymentStatus === 'PENDING' || order?.status === 'PENDING_PAYMENT') {
+    return 'Awaiting Razorpay';
+  }
+  if (order?.paymentStatus === 'REFUNDED') return 'Refunded';
+  return order?.paymentMethod === 'COD' ? 'Cash on delivery' : 'Online';
+}
 
 function rupees(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`;
@@ -189,7 +200,12 @@ export function OrdersPage() {
             <>
               <div>
                 <h2 className="text-lg font-bold text-charcoal-900">{selected.orderNumber}</h2>
-                <p className="text-sm font-semibold text-charcoal-900 mt-1">{rupees(selected.totalAmount)} · {selected.paymentMethod === 'COD' ? 'Cash on delivery' : 'Online'}</p>
+                <p className="text-sm font-semibold text-charcoal-900 mt-1">{rupees(selected.totalAmount)} · {paymentLabel(selected)}</p>
+                {selected.status === 'PENDING_PAYMENT' ? (
+                  <p className="text-xs text-amber-700 mt-2">
+                    Do not pack this order until Razorpay marks it paid. Cart is still with the customer.
+                  </p>
+                ) : null}
                 <div className="flex items-center gap-2.5 mt-3">
                   <CustomerAvatar
                     name={selected.customerName}
