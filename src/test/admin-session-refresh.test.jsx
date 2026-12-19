@@ -12,6 +12,7 @@ function jsonResponse(status, body) {
 describe('admin session refresh', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     openAdminSession();
     tokenStore.clear();
     tokenStore.setToken('expired-access');
@@ -42,6 +43,7 @@ describe('admin session refresh', () => {
     expect(res.success).toBe(true);
     expect(tokenStore.getToken()).toBe('fresh-access');
     expect(localStorage.getItem('tsadmin.session')).toBe(null);
+    expect(JSON.parse(sessionStorage.getItem('tsadmin.session')).token).toBe('fresh-access');
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/admin/auth/refresh'))).toBe(true);
     expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith(window.location.origin))).toBe(true);
     const refreshCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/admin/auth/refresh'));

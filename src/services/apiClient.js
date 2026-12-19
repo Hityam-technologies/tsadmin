@@ -1,8 +1,9 @@
 /**
  * Admin API client.
  *
- * The short access token stays in memory and is sent as Authorization: Bearer.
- * The refresh token stays in the HttpOnly admin_refresh cookie. JavaScript never reads it.
+ * The short access token is sent as Authorization: Bearer.
+ * It is also kept in sessionStorage so changing the URL or reloading this tab
+ * does not drop the sign-in. The refresh token stays in the HttpOnly admin_refresh cookie.
  * The browser calls /api on this same site, so the cookie is sent only to /api.
  */
 
@@ -11,40 +12,60 @@ function apiOrigin() {
   return 'http://localhost:5000';
 }
 
-const LEGACY_SESSION_KEY = 'tsadmin.session';
+const SESSION_KEY = 'tsadmin.session';
 
-function forgetLegacySession() {
+function readSavedSession() {
   try {
-    localStorage.removeItem(LEGACY_SESSION_KEY);
-    sessionStorage.removeItem(LEGACY_SESSION_KEY);
+    localStorage.removeItem(SESSION_KEY);
+    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+    if (!saved?.token || !saved?.user) return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedSession() {
+  try {
+    if (inMemoryAccessToken && inMemoryCurrentUser) {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        token: inMemoryAccessToken,
+        user: inMemoryCurrentUser,
+      }));
+      return;
+    }
+    sessionStorage.removeItem(SESSION_KEY);
   } catch {
     // Storage can be blocked. The cookie session still works.
   }
 }
 
-forgetLegacySession();
-
-let inMemoryAccessToken = null;
-let inMemoryCurrentUser = null;
+const savedSession = readSavedSession();
+let inMemoryAccessToken = savedSession?.token || null;
+let inMemoryCurrentUser = savedSession?.user || null;
 let sessionLostHandler = null;
 let refreshFlight = null;
 let sessionClosed = false;
 let keeperTimer = null;
 let authChannel = null;
 let sessionEpoch = 0;
+let restoreFlight = null;
 
 export const tokenStore = {
   getToken: () => inMemoryAccessToken,
   setToken: (token) => {
     inMemoryAccessToken = token || null;
+    writeSavedSession();
   },
   getUser: () => inMemoryCurrentUser,
   setUser: (user) => {
     inMemoryCurrentUser = user || null;
+    writeSavedSession();
   },
   clear: () => {
     inMemoryAccessToken = null;
     inMemoryCurrentUser = null;
+    writeSavedSession();
   },
 };
 
@@ -102,7 +123,6 @@ export function closeAdminSession() {
   sessionClosed = true;
   sessionEpoch += 1;
   tokenStore.clear();
-  forgetLegacySession();
   announce('signed-out');
 }
 
@@ -125,11 +145,23 @@ function buildUrl(endpoint, query) {
 }
 
 async function postRefresh() {
-  return fetch(buildUrl('/api/v1/admin/auth/refresh'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    return await fetch(buildUrl('/api/v1/admin/auth/refresh'), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      signal: controller?.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function accessTokenStillValid() {
+  const expiresAt = accessTokenExpiresAt(tokenStore.getToken());
+  return Boolean(expiresAt && expiresAt - Date.now() > 30 * 1000);
 }
 
 async function renewAdminSession() {
@@ -150,6 +182,8 @@ async function renewAdminSession() {
   const json = await response.json().catch(() => ({}));
   if (sessionClosed || epoch !== sessionEpoch) return tokenStore.getUser();
   if (response.status === 401) {
+    // A URL change can race the cookie renew. Keep a still-valid access token.
+    if (accessTokenStillValid() && tokenStore.getUser()) return tokenStore.getUser();
     tokenStore.clear();
     sessionLostHandler?.();
     return null;
@@ -201,6 +235,14 @@ export function stopAdminSessionKeeper() {
 }
 
 async function realRequest(endpoint, options = {}, retried = false) {
+  if (
+    restoreFlight &&
+    !tokenStore.getToken() &&
+    !endpoint.includes('/auth/login') &&
+    !endpoint.includes('/auth/refresh')
+  ) {
+    await restoreFlight;
+  }
   const headers = {
     ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     'X-Requested-With': 'XMLHttpRequest',
@@ -254,7 +296,12 @@ export async function apiRequest(endpoint, options = {}) {
 
 export async function restoreAdminSession() {
   sessionClosed = false;
-  return refreshAdminSession();
+  if (!restoreFlight) {
+    restoreFlight = refreshAdminSession().finally(() => {
+      restoreFlight = null;
+    });
+  }
+  return restoreFlight;
 }
 
 export async function authorizedFetch(url, options = {}) {

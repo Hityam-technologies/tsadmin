@@ -17,6 +17,7 @@ describe('Auth & Route Guards', () => {
   beforeEach(() => {
     hasCookieSession = false;
     localStorage.clear();
+    sessionStorage.clear();
     tokenStore.clear();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
       const target = String(url);

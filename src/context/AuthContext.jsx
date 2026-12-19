@@ -11,10 +11,10 @@ import {
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser());
   const [isLoading, setIsLoading] = useState(false);
-  // The access token is only in memory, so every reload asks the refresh cookie first.
-  const [isRestoring, setIsRestoring] = useState(true);
+  // A saved tab session opens the portal at once. The cookie refresh runs behind it.
+  const [isRestoring, setIsRestoring] = useState(!authService.getCurrentUser());
 
   useEffect(() => {
     let live = true;
@@ -23,7 +23,9 @@ export function AuthProvider({ children }) {
     });
     restoreAdminSession()
       .then((user) => {
-        if (live) setCurrentUser(user || null);
+        if (!live) return;
+        if (user) setCurrentUser(user);
+        else if (!authService.getCurrentUser()) setCurrentUser(null);
       })
       .finally(() => {
         if (live) setIsRestoring(false);

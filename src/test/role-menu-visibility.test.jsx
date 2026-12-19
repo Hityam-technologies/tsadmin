@@ -10,6 +10,7 @@ import { tokenStore } from '../services/apiClient';
 describe('Admin Navigation & Admin Suite Visibility', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     tokenStore.clear();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const target = String(url);
