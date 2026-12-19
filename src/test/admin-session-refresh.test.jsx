@@ -74,4 +74,29 @@ describe('admin session refresh', () => {
     expect(tokenStore.getToken()).toBe(null);
     expect(tokenStore.getUser()).toBe(null);
   });
+
+  it('retries refresh once when the first renew loses a cookie race', async () => {
+    let refreshCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/admin/auth/refresh')) {
+        refreshCalls += 1;
+        if (refreshCalls === 1) {
+          return jsonResponse(401, { success: false, error: { code: 'INVALID_REFRESH', message: 'Invalid refresh token.' } });
+        }
+        return jsonResponse(200, {
+          success: true,
+          data: { token: 'fresh-access', user: { id: 'adm-1', name: 'Admin', email: 'admin@tripuraa.in' } },
+        });
+      }
+      if (String(url).includes('/admin/sarees') && tokenStore.getToken() === 'fresh-access') {
+        return jsonResponse(200, { success: true, data: { items: [] } });
+      }
+      return jsonResponse(401, { success: false, error: { code: 'TOKEN_EXPIRED', message: 'Access token expired.' } });
+    });
+
+    const res = await apiRequest('/admin/sarees');
+    expect(res.success).toBe(true);
+    expect(refreshCalls).toBe(2);
+    expect(tokenStore.getToken()).toBe('fresh-access');
+  });
 });

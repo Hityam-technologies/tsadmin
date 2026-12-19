@@ -31,6 +31,7 @@ let refreshFlight = null;
 let sessionClosed = false;
 let keeperTimer = null;
 let authChannel = null;
+let sessionEpoch = 0;
 
 export const tokenStore = {
   getToken: () => inMemoryAccessToken,
@@ -99,6 +100,7 @@ export function listenForSessionChanges(onChange) {
 
 export function closeAdminSession() {
   sessionClosed = true;
+  sessionEpoch += 1;
   tokenStore.clear();
   forgetLegacySession();
   announce('signed-out');
@@ -106,6 +108,7 @@ export function closeAdminSession() {
 
 export function openAdminSession() {
   sessionClosed = false;
+  sessionEpoch += 1;
   announce('signed-in');
 }
 
@@ -121,20 +124,31 @@ function buildUrl(endpoint, query) {
   return url.toString();
 }
 
+async function postRefresh() {
+  return fetch(buildUrl('/api/v1/admin/auth/refresh'), {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  });
+}
+
 async function renewAdminSession() {
+  const epoch = sessionEpoch;
   let response;
   try {
-    response = await fetch(buildUrl('/api/v1/admin/auth/refresh'), {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    });
+    response = await postRefresh();
+    // The browser may still be saving the cookie from the refresh that just finished.
+    if (response.status === 401 && !sessionClosed) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (sessionClosed || epoch !== sessionEpoch) return tokenStore.getUser();
+      response = await postRefresh();
+    }
   } catch {
     // A sleeping server or a dropped network call is not a sign-out.
     return tokenStore.getUser();
   }
   const json = await response.json().catch(() => ({}));
-  if (sessionClosed) return null;
+  if (sessionClosed || epoch !== sessionEpoch) return tokenStore.getUser();
   if (response.status === 401) {
     tokenStore.clear();
     sessionLostHandler?.();

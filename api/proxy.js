@@ -77,8 +77,12 @@ export default async function handler(req, res) {
       : [];
     // Some runtimes only expose one combined Set-Cookie header. Keep the sign-in cookie either way.
     if (!cookies.length) {
-      const combined = upstream.headers.get('set-cookie');
-      if (combined) cookies.push(combined);
+      const raw = typeof upstream.headers.raw === 'function' ? upstream.headers.raw()['set-cookie'] : null;
+      if (Array.isArray(raw) && raw.length) cookies.push(...raw);
+      else {
+        const combined = upstream.headers.get('set-cookie');
+        if (combined) cookies.push(combined);
+      }
     }
 
     upstream.headers.forEach((value, key) => {
@@ -88,7 +92,11 @@ export default async function handler(req, res) {
     });
 
     if (cookies.length) {
-      res.setHeader('Set-Cookie', cookies.map(stickToThisSite));
+      if (typeof res.appendHeader === 'function') {
+        cookies.map(stickToThisSite).forEach((cookie) => res.appendHeader('Set-Cookie', cookie));
+      } else {
+        res.setHeader('Set-Cookie', cookies.map(stickToThisSite));
+      }
     }
     res.setHeader('Cache-Control', 'no-store');
 
