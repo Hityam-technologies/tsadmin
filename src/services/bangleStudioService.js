@@ -1,21 +1,11 @@
 import { apiRequest, authorizedFetch } from './apiClient';
 
-const empty = {
-  items: [],
-  total: 0,
-  page: 1,
-  limit: 20,
-  totalPages: 1,
-  totals: { customers: 0, sessions: 0, looksSaved: 0, averageStack: 0 },
-  popular: [],
-};
-
 export const bangleStudioService = {
   overview(params) {
-    return apiRequest('/admin/bangle-studio', { method: 'GET', query: params }, async () => empty);
+    return apiRequest('/admin/bangle-studio', { method: 'GET', query: params });
   },
   customer(userId) {
-    return apiRequest(`/admin/bangle-studio/users/${userId}`, { method: 'GET' }, async () => null);
+    return apiRequest(`/admin/bangle-studio/users/${userId}`, { method: 'GET' });
   },
   async exportCsv(params) {
     const query = new URLSearchParams();

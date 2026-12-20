@@ -2,17 +2,6 @@ import { apiRequest } from './apiClient';
 import { mediaService } from './mediaService';
 import { formatINR } from '../lib/utils';
 
-export const BANGLE_MOTIFS = [
-  { id: 'temple', label: 'Temple Nakshi', summary: 'Sculpted temple coins & warm antique gold bevel' },
-  { id: 'kundan', label: 'Kundan Polki', summary: 'Uncut mirror kundan stones set in royal gold' },
-  { id: 'lac', label: 'Festive Lac', summary: 'Hand-rolled crimson lac studded with zari dots' },
-  { id: 'meenakari', label: 'Meenakari Enamel', summary: 'Peacock enamel inlay framed in fine gold filigree' },
-  { id: 'pearl', label: 'Moti Pearl', summary: 'Clusters of freshwater ivory pearls over gold band' },
-  { id: 'glass', label: 'Silk Glass', summary: 'Translucent velvet-sheen glass with catchlights' },
-  { id: 'silk', label: 'Resham Silk', summary: 'Wrapped pattu silk thread with diagonal zari bands' },
-  { id: 'kemp', label: 'Temple Kemp', summary: 'Cabochon ruby & emerald kemp stones on dark gold' },
-];
-
 export const BANGLE_BAND_THICKNESSES = [
   { id: 'thin', label: 'Thin Stackable', thicknessPx: 7.5, description: 'Sleek choodi band (7.5px)' },
   { id: 'medium', label: 'Classic Medium', thicknessPx: 10.5, description: 'Everyday kangan width (10.5px)' },
