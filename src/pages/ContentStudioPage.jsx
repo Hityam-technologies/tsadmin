@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   contentService,
+  DEFAULT_MENU_LABELS,
   normalizeFaqs,
+  normalizeFaqSettings,
   normalizeLegalPayload,
   normalizeSupportChannels,
   serializeFaqs,
@@ -12,6 +14,7 @@ import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { LegalContentEditor } from '../components/content/LegalContentEditor';
 import {
   Film,
   Images,
@@ -25,7 +28,6 @@ import {
   ArrowDown,
   Trash2,
   Edit,
-  Eye,
   Upload,
   Phone,
 } from 'lucide-react';
@@ -66,6 +68,21 @@ const SUPPORT_TYPE_OPTIONS = [
   { id: 'email', label: 'Email', defaultLabel: 'Email Concierge' },
   { id: 'custom', label: 'Custom Link / Channel', defaultLabel: 'Support' },
 ];
+
+/** Starting values for the settings panel of a legal page (before the saved page loads). */
+function emptyLegalMeta(type) {
+  return {
+    title: type === 'terms' ? 'Terms & Conditions' : 'Privacy & Data Protection',
+    effectiveDate: '',
+    updatedAt: '',
+    isActive: true,
+    menuLabel: DEFAULT_MENU_LABELS[type] || '',
+    intro: '',
+    closing: '',
+    contactPhone: '',
+    contactNote: '',
+  };
+}
 
 function channelAccentColor(type) {
   switch (String(type || '').toLowerCase()) {
@@ -114,11 +131,16 @@ export function ContentStudioPage() {
   const [faqForm, setFaqForm] = useState({ question: '', answer: '' });
   const [deleteFaqId, setDeleteFaqId] = useState(null);
   const [savingFaqs, setSavingFaqs] = useState(false);
+  // Page-level settings for the FAQ screen (show/hide, menu label, heading, intro)
+  const [faqSettings, setFaqSettings] = useState(normalizeFaqSettings(null));
+  const [savingFaqSettings, setSavingFaqSettings] = useState(false);
 
   // 5. Legal Pages State
   const [legalType, setLegalType] = useState('terms'); // 'terms' | 'policy'
-  const [legalMeta, setLegalMeta] = useState({ title: 'Terms & Conditions', effectiveDate: '' });
+  const [legalMeta, setLegalMeta] = useState(emptyLegalMeta('terms'));
   const [legalSections, setLegalSections] = useState([]);
+  const [legalSnapshot, setLegalSnapshot] = useState('');
+  const [legalSaveError, setLegalSaveError] = useState('');
   const [previewMarkdown, setPreviewMarkdown] = useState(false);
   const [savingLegal, setSavingLegal] = useState(false);
 
@@ -157,22 +179,25 @@ export function ContentStudioPage() {
           if (cancelled) return;
           if (res.success) {
             setFaqs(normalizeFaqs(res.data));
+            setFaqSettings(normalizeFaqSettings(res.data));
           } else {
             showToast(res.error?.message || 'Could not load FAQs.', 'error');
           }
         } else if (activeTab === 'legal') {
+          setLegalSaveError('');
           const res = await contentService.getLegal(legalType);
           if (cancelled) return;
           if (res.success) {
-            const parsed = normalizeLegalPayload(res.data, legalType);
-            setLegalMeta({ title: parsed.title, effectiveDate: parsed.effectiveDate });
-            setLegalSections(parsed.sections);
+            const { sections, ...meta } = normalizeLegalPayload(res.data, legalType);
+            setLegalMeta(meta);
+            setLegalSections(sections);
+            setLegalSnapshot(JSON.stringify({ meta, sections }));
           } else {
-            setLegalMeta({
-              title: legalType === 'terms' ? 'Terms & Conditions' : 'Privacy & Data Protection',
-              effectiveDate: '',
-            });
+            const fallbackMeta = emptyLegalMeta(legalType);
+            setLegalMeta(fallbackMeta);
             setLegalSections([]);
+            setLegalSnapshot(JSON.stringify({ meta: fallbackMeta, sections: [] }));
+            setLegalSaveError(res.error?.message || 'Could not load legal policy.');
             showToast(res.error?.message || 'Could not load legal policy.', 'error');
           }
         }
@@ -474,44 +499,70 @@ export function ContentStudioPage() {
 
   // Legal Sections Save
   const safeLegalSections = Array.isArray(legalSections) ? legalSections : [];
+  const hasUnsavedLegalChanges = Boolean(
+    legalSnapshot && JSON.stringify({ meta: legalMeta, sections: safeLegalSections }) !== legalSnapshot,
+  );
 
   const handleSaveLegal = async () => {
+    setLegalSaveError('');
     setSavingLegal(true);
     const res = await contentService.updateLegal(legalType, {
-      title: legalMeta.title,
+      ...legalMeta,
       sections: safeLegalSections,
     });
     setSavingLegal(false);
 
     if (res.success) {
       if (res.data) {
-        const parsed = normalizeLegalPayload(res.data, legalType);
-        setLegalMeta({ title: parsed.title, effectiveDate: parsed.effectiveDate });
-        setLegalSections(parsed.sections);
+        const { sections, ...meta } = normalizeLegalPayload(res.data, legalType);
+        setLegalMeta(meta);
+        setLegalSections(sections);
+        setLegalSnapshot(JSON.stringify({ meta, sections }));
+      } else {
+        setLegalSnapshot(JSON.stringify({ meta: legalMeta, sections: safeLegalSections }));
       }
-      showToast(`Published revised ${legalType.toUpperCase()}`, 'success');
+      showToast(
+        legalMeta.isActive === false
+          ? `Saved. ${legalMeta.menuLabel || 'This page'} is hidden from the app.`
+          : `Published revised ${legalType.toUpperCase()}`,
+        'success',
+      );
     } else {
-      showToast(res.error?.message || 'Could not publish legal policy.', 'error');
+      const detailMsg = Array.isArray(res.error?.details)
+        ? res.error.details.map((d) => `${d.field || d.path || ''}: ${d.message}`).join('; ')
+        : '';
+      const message = detailMsg
+        ? `${res.error?.message || 'Could not publish legal policy.'} (${detailMsg})`
+        : res.error?.message || 'Could not publish legal policy.';
+      setLegalSaveError(message);
+      showToast(message, 'error');
     }
   };
 
-  const handleLegalSectionChange = (idx, field, value) => {
-    const updated = [...safeLegalSections];
-    updated[idx] = { ...updated[idx], [field]: value };
-    setLegalSections(updated);
+  const handleLegalMetaChange = (field, value) => {
+    setLegalSaveError('');
+    setLegalMeta((current) => ({ ...current, [field]: value }));
   };
 
-  const handleAddLegalSection = () => {
-    const newSection = {
-      id: `sec-${Date.now()}`,
-      title: `${safeLegalSections.length + 1}. New Legal Clause`,
-      content: 'Provide detailed compliance terms regarding artisanal handloom provenance and policy...',
-    };
-    setLegalSections([...safeLegalSections, newSection]);
+  const handleLegalSectionsChange = (nextSections) => {
+    setLegalSaveError('');
+    setLegalSections(nextSections);
   };
 
-  const handleRemoveLegalSection = (idx) => {
-    setLegalSections(safeLegalSections.filter((_, i) => i !== idx));
+  // Save only the FAQ page settings; the question list is left exactly as it is.
+  const handleSaveFaqSettings = async () => {
+    setSavingFaqSettings(true);
+    const res = await contentService.saveFaqSettings(faqSettings);
+    setSavingFaqSettings(false);
+    if (!res.success) {
+      showToast(res.error?.message || 'Could not save FAQ page settings.', 'error');
+      return;
+    }
+    setFaqSettings(normalizeFaqSettings(res.data));
+    showToast(
+      faqSettings.isActive ? 'FAQ page settings saved' : 'Saved. FAQ is hidden from the app.',
+      'success',
+    );
   };
 
   const tabs = [
@@ -1152,6 +1203,90 @@ export function ContentStudioPage() {
             </button>
           </div>
 
+          {/* Page settings: show/hide in the app, menu label, heading and intro */}
+          <div className="rounded-xl border border-sand-300 bg-sand-50/40 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h4 className="font-serif font-bold text-sm text-charcoal-900">Page settings</h4>
+                <p className="text-xs text-charcoal-500">
+                  Control how the FAQ page appears in the app&rsquo;s Account menu.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer flex-shrink-0">
+                <input
+                  id="faqShowInApp"
+                  type="checkbox"
+                  checked={faqSettings.isActive}
+                  onChange={(e) => setFaqSettings({ ...faqSettings, isActive: e.target.checked })}
+                  className="rounded border-sand-400 text-gold-600 focus:ring-gold-500"
+                />
+                <span className="text-xs font-medium text-charcoal-800">Show FAQ in app</span>
+              </label>
+            </div>
+
+            {!faqSettings.isActive ? (
+              <p className="text-[11px] text-maroon-700 bg-maroon-50 border border-maroon-100 rounded-lg px-3 py-2">
+                The FAQ is hidden from customers. Your questions are kept, so you can switch it back on any time.
+              </p>
+            ) : null}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="faqMenuLabel" className="block text-xs font-semibold text-charcoal-800 mb-1">
+                  Menu label
+                </label>
+                <input
+                  id="faqMenuLabel"
+                  type="text"
+                  maxLength={60}
+                  value={faqSettings.menuLabel}
+                  onChange={(e) => setFaqSettings({ ...faqSettings, menuLabel: e.target.value })}
+                  placeholder={DEFAULT_MENU_LABELS.faq}
+                  className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs bg-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="faqPageHeading" className="block text-xs font-semibold text-charcoal-800 mb-1">
+                  Screen heading
+                </label>
+                <input
+                  id="faqPageHeading"
+                  type="text"
+                  maxLength={120}
+                  value={faqSettings.title}
+                  onChange={(e) => setFaqSettings({ ...faqSettings, title: e.target.value })}
+                  placeholder="Frequently Asked Questions"
+                  className="w-full rounded-xl border border-sand-300 px-3 py-2 text-xs bg-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="faqPageIntro" className="block text-xs font-semibold text-charcoal-800 mb-1">
+                Intro text under the heading
+              </label>
+              <textarea
+                id="faqPageIntro"
+                rows={2}
+                maxLength={600}
+                value={faqSettings.intro}
+                onChange={(e) => setFaqSettings({ ...faqSettings, intro: e.target.value })}
+                placeholder="Leave empty to use the standard intro."
+                className="w-full rounded-xl border border-sand-300 p-2.5 text-xs bg-white"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveFaqSettings}
+                disabled={savingFaqSettings}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                {savingFaqSettings ? 'Saving...' : 'Save page settings'}
+              </button>
+            </div>
+          </div>
+
           {tabLoading ? (
             <div className="py-10 text-center text-xs text-charcoal-500">
               Loading FAQs...
@@ -1233,126 +1368,25 @@ export function ContentStudioPage() {
 
       {/* Tab 5: Legal Terms & Policy Editor */}
       {activeTab === 'legal' && (
-        <div className="bg-white p-6 rounded-2xl border border-sand-300 shadow-sm space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-sand-200 pb-4">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setLegalType('terms')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                  legalType === 'terms'
-                    ? 'bg-gold-600 text-white shadow-sm'
-                    : 'bg-sand-100 text-charcoal-700'
-                }`}
-              >
-                Terms of Service
-              </button>
-              <button
-                type="button"
-                onClick={() => setLegalType('policy')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                  legalType === 'policy'
-                    ? 'bg-gold-600 text-white shadow-sm'
-                    : 'bg-sand-100 text-charcoal-700'
-                }`}
-              >
-                Privacy Policy
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setPreviewMarkdown(!previewMarkdown)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sand-300 text-xs font-medium text-charcoal-700 hover:bg-sand-100 cursor-pointer"
-              >
-                <Eye className="w-4 h-4 text-gold-600" />
-                <span>{previewMarkdown ? 'Edit Clauses' : 'Live Preview'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveLegal}
-                disabled={savingLegal}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-600 hover:bg-gold-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                {savingLegal ? 'Publishing...' : 'Publish Revised Policy'}
-              </button>
-            </div>
-          </div>
-
-          {tabLoading ? (
-            <div className="py-10 text-center text-xs text-charcoal-500">
-              Loading legal clauses...
-            </div>
-          ) : previewMarkdown ? (
-            <div className="p-6 rounded-xl bg-sand-50/60 border border-sand-200 space-y-6 max-h-[70vh] overflow-y-auto">
-              <div className="text-center space-y-1">
-                <h2 className="font-serif text-xl font-bold text-charcoal-900">
-                  Tripuraa Sangrahah — {legalMeta.title || (legalType === 'terms' ? 'Terms of Service' : 'Privacy Policy')}
-                </h2>
-                {legalMeta.effectiveDate ? (
-                  <p className="text-[11px] text-charcoal-500">
-                    Effective: {legalMeta.effectiveDate}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-4">
-                {safeLegalSections.map((sec, idx) => (
-                  <div key={sec.id || idx} className="space-y-1">
-                    <h4 className="font-serif font-bold text-sm text-charcoal-900">{sec.title}</h4>
-                    <p className="text-xs text-charcoal-700 leading-relaxed whitespace-pre-line">
-                      {sec.content}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {safeLegalSections.map((section, idx) => (
-                <div
-                  key={section.id || idx}
-                  className="p-4 rounded-xl border border-sand-300 bg-sand-50/30 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <input
-                      type="text"
-                      aria-label={`Clause ${idx + 1} title`}
-                      value={section.title || ''}
-                      onChange={(e) => handleLegalSectionChange(idx, 'title', e.target.value)}
-                      className="w-full sm:w-1/2 font-serif font-bold text-xs rounded-lg border border-sand-300 px-3 py-1.5 bg-white text-charcoal-900"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveLegalSection(idx)}
-                      className="p-1 rounded text-charcoal-400 hover:text-maroon-600 hover:bg-maroon-50 cursor-pointer"
-                      title="Remove Clause"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <textarea
-                    rows={4}
-                    aria-label={`Clause ${idx + 1} content`}
-                    value={section.content || ''}
-                    onChange={(e) => handleLegalSectionChange(idx, 'content', e.target.value)}
-                    className="w-full rounded-lg border border-sand-300 p-2 text-xs bg-white text-charcoal-800 leading-relaxed font-sans"
-                  />
-                </div>
-              ))}
-
-              <button
-                type="button"
-                onClick={handleAddLegalSection}
-                className="w-full py-2.5 rounded-xl border border-dashed border-sand-400 hover:bg-sand-100 text-xs font-semibold text-gold-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Append Additional Clause
-              </button>
-            </div>
-          )}
-        </div>
+        <LegalContentEditor
+          legalType={legalType}
+          onSelectLegalType={(nextType) => {
+            if (nextType === legalType) return;
+            setLegalType(nextType);
+            setLegalSaveError('');
+          }}
+          legalMeta={legalMeta}
+          onMetaChange={handleLegalMetaChange}
+          sections={safeLegalSections}
+          onSectionsChange={handleLegalSectionsChange}
+          previewMarkdown={previewMarkdown}
+          onTogglePreview={setPreviewMarkdown}
+          tabLoading={tabLoading}
+          savingLegal={savingLegal}
+          hasUnsavedChanges={hasUnsavedLegalChanges}
+          saveError={legalSaveError}
+          onPublish={handleSaveLegal}
+        />
       )}
 
       {/* FAQ Create / Edit Modal */}

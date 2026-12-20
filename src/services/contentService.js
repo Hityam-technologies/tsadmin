@@ -69,9 +69,28 @@ export function serializeFaqs(items = []) {
     }));
 }
 
+/** Default text shown in the app's Account menu for each help page. */
+export const DEFAULT_MENU_LABELS = {
+  faq: 'FAQ',
+  terms: 'Terms & Conditions',
+  policy: 'Privacy Policy',
+};
+
+/** Page settings of the FAQ (on/off, menu label, heading, intro) — separate from the question list. */
+export function normalizeFaqSettings(payload) {
+  const obj = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+  return {
+    isActive: obj.isActive !== false,
+    menuLabel: String(obj.menuLabel ?? '') || DEFAULT_MENU_LABELS.faq,
+    title: String(obj.title ?? ''),
+    intro: String(obj.intro ?? ''),
+  };
+}
+
 export function normalizeLegalPayload(payload, type = 'terms') {
   const defaultTitle =
     type === 'terms' ? 'Terms & Conditions' : 'Privacy & Data Protection';
+  const doc = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const rawSections = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.sections)
@@ -94,14 +113,16 @@ export function normalizeLegalPayload(payload, type = 'terms') {
     .filter(Boolean);
 
   return {
-    title:
-      payload && typeof payload === 'object' && !Array.isArray(payload) && payload.title
-        ? String(payload.title)
-        : defaultTitle,
-    effectiveDate:
-      payload && typeof payload === 'object' && !Array.isArray(payload) && payload.effectiveDate
-        ? String(payload.effectiveDate)
-        : '',
+    title: doc.title ? String(doc.title) : defaultTitle,
+    effectiveDate: doc.effectiveDate ? String(doc.effectiveDate) : '',
+    updatedAt: doc.updatedAt ? String(doc.updatedAt) : '',
+    // Page settings the admin can edit
+    isActive: doc.isActive !== false,
+    menuLabel: doc.menuLabel ? String(doc.menuLabel) : DEFAULT_MENU_LABELS[type] || '',
+    intro: String(doc.intro ?? ''),
+    closing: String(doc.closing ?? ''),
+    contactPhone: String(doc.contactPhone ?? ''),
+    contactNote: String(doc.contactNote ?? ''),
     sections,
   };
 }
@@ -155,6 +176,19 @@ export const contentService = {
     });
   },
 
+  // Page settings only; the backend keeps the saved questions untouched.
+  async saveFaqSettings(settings) {
+    return apiRequest('/admin/content/faq', {
+      method: 'PUT',
+      body: JSON.stringify({
+        isActive: settings.isActive !== false,
+        menuLabel: String(settings.menuLabel ?? '').trim(),
+        title: String(settings.title ?? '').trim(),
+        intro: String(settings.intro ?? '').trim(),
+      }),
+    });
+  },
+
   // --- 5. LEGAL POLICIES (Terms of Service & Privacy Policy) ---
   async getLegal(type) {
     return apiRequest(`/admin/content/legal/${type}`, { method: 'GET' });
@@ -164,7 +198,9 @@ export const contentService = {
     const defaultTitle =
       type === 'terms' ? 'Terms & Conditions' : 'Privacy & Data Protection';
     const isArray = Array.isArray(sectionsOrPayload);
-    const title = !isArray && sectionsOrPayload?.title ? sectionsOrPayload.title : defaultTitle;
+    const title = !isArray
+      ? (sectionsOrPayload?.menuLabel || sectionsOrPayload?.title || defaultTitle)
+      : defaultTitle;
     const rawSections = isArray ? sectionsOrPayload : sectionsOrPayload?.sections || [];
     const sections = rawSections
       .filter((sec) => sec && typeof sec === 'object')
@@ -174,9 +210,19 @@ export const contentService = {
         content: String(sec.content ?? ''),
       }));
 
+    // Optional page settings. Only send what the admin form provided.
+    const extras = {};
+    if (!isArray && sectionsOrPayload) {
+      const p = sectionsOrPayload;
+      if (typeof p.isActive === 'boolean') extras.isActive = p.isActive;
+      ['menuLabel', 'effectiveDate', 'intro', 'closing', 'contactPhone', 'contactNote'].forEach((key) => {
+        if (typeof p[key] === 'string') extras[key] = p[key].trim();
+      });
+    }
+
     return apiRequest(`/admin/content/legal/${type}`, {
       method: 'PUT',
-      body: JSON.stringify({ title, sections }),
+      body: JSON.stringify({ title, sections, ...extras }),
     });
   },
 };

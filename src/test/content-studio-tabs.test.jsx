@@ -205,6 +205,76 @@ describe('Content Studio Tabs & Backend Payload Alignment', () => {
     expect(await screen.findByRole('button', { name: /Append Additional Clause/i })).toBeInTheDocument();
   });
 
+  it('lets the admin hide, rename, and fully edit the FAQ, Terms, and Privacy pages', async () => {
+    const puts = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      const target = String(url);
+      const method = (init.method || 'GET').toUpperCase();
+      if (target.endsWith('/api/v1/admin/content/hero')) {
+        return jsonResponse({ success: true, data: { mode: 'video', title: 'Tripuraa' } });
+      }
+      if (target.endsWith('/api/v1/admin/content/faq')) {
+        if (method === 'PUT') {
+          puts.push({ page: 'faq', body: JSON.parse(init.body || '{}') });
+          return jsonResponse({ success: true, data: { items: faqItemsDb, ...JSON.parse(init.body || '{}') } });
+        }
+        return jsonResponse({
+          success: true,
+          data: { items: faqItemsDb, isActive: true, menuLabel: 'FAQ', title: '', intro: '' },
+        });
+      }
+      const legalMatch = target.match(/\/api\/v1\/admin\/content\/legal\/(terms|policy)$/);
+      if (legalMatch) {
+        const key = legalMatch[1];
+        if (method === 'PUT') {
+          const body = JSON.parse(init.body || '{}');
+          puts.push({ page: key, body });
+          legalDb[key] = { ...legalDb[key], ...body };
+        }
+        return jsonResponse({ success: true, data: legalDb[key] });
+      }
+      return jsonResponse({ success: false, error: { message: 'Not found' } }, 404);
+    });
+
+    renderContentStudio();
+    expect(await screen.findByText('Mobile Home Hero')).toBeInTheDocument();
+
+    // FAQ: hide from the app and rename it. Only the settings are sent, never the questions.
+    fireEvent.click(screen.getByRole('button', { name: /FAQ Manager/i }));
+    expect(await screen.findByText(/1\. Are all sarees 100% pure silk\?/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Show FAQ in app/i));
+    fireEvent.change(screen.getByLabelText(/Menu label/i), { target: { value: 'Help Centre' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save page settings/i }));
+    await waitFor(() => expect(puts.some((p) => p.page === 'faq')).toBe(true));
+    const faqPut = puts.find((p) => p.page === 'faq').body;
+    expect(faqPut).toMatchObject({ isActive: false, menuLabel: 'Help Centre' });
+    expect(faqPut.items).toBeUndefined();
+
+    // Legal: edit the text around the clauses, reorder a clause, hide the page, publish
+    fireEvent.click(screen.getByRole('button', { name: /Legal Terms & Policy/i }));
+    expect(await screen.findByDisplayValue('1. Collection')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Effective date/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Contact phone/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Introduction/i), { target: { value: 'New intro.' } });
+    fireEvent.change(screen.getByLabelText(/Closing note/i), { target: { value: 'New closing.' } });
+    fireEvent.click(screen.getByLabelText(/Show this page in app/i));
+
+    // Add a second clause then move it to the top
+    fireEvent.click(screen.getByRole('button', { name: /Append Additional Clause/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Move clause 2 up/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish Revised Policy/i }));
+
+    await waitFor(() => expect(puts.some((p) => p.page === 'terms')).toBe(true));
+    const termsPut = puts.find((p) => p.page === 'terms').body;
+    expect(termsPut).toMatchObject({
+      isActive: false,
+      intro: 'New intro.',
+      closing: 'New closing.',
+    });
+    expect(termsPut.sections).toHaveLength(2);
+    expect(termsPut.sections[1].title).toBe('1. Collection');
+  });
+
   it('renders ErrorBoundary fallback UI instead of white screen if a child component throws', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     function BrokenChild() {
