@@ -1,10 +1,10 @@
 /**
  * Admin API client.
  *
- * The short access token is sent as Authorization: Bearer.
- * It is also kept in sessionStorage so changing the URL or reloading this tab
- * does not drop the sign-in. The refresh token stays in the HttpOnly admin_refresh cookie.
- * The browser calls /api on this same site, so the cookie is sent only to /api.
+ * The short-lived access token is sent as Authorization: Bearer and persisted in
+ * localStorage alongside the admin profile so reloads, new tabs, and cold starts
+ * keep the portal signed in. The long-lived session token stays in the HttpOnly
+ * admin_refresh cookie and slides forward on every renewal without rotating.
  */
 
 function apiOrigin() {
@@ -13,11 +13,13 @@ function apiOrigin() {
 }
 
 const SESSION_KEY = 'tsadmin.session';
+const REFRESH_TIMEOUT_MS = 60 * 1000;
+const REFRESH_LEEWAY_MS = 2 * 60 * 1000;
+const KEEPER_INTERVAL_MS = 60 * 1000;
 
-function readSavedSession() {
+function parseSavedSession(raw) {
   try {
-    localStorage.removeItem(SESSION_KEY);
-    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+    const saved = JSON.parse(raw || 'null');
     if (!saved?.token || !saved?.user) return null;
     return saved;
   } catch {
@@ -25,19 +27,46 @@ function readSavedSession() {
   }
 }
 
+function readSavedSession() {
+  try {
+    const fromLocal = parseSavedSession(localStorage.getItem(SESSION_KEY));
+    if (fromLocal) {
+      sessionStorage.removeItem(SESSION_KEY);
+      return fromLocal;
+    }
+    // Migrate an existing tab session from sessionStorage so upgrades stay signed in.
+    const fromSession = parseSavedSession(sessionStorage.getItem(SESSION_KEY));
+    if (fromSession) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(fromSession));
+      sessionStorage.removeItem(SESSION_KEY);
+      return fromSession;
+    }
+  } catch {
+    // Storage can be blocked. The cookie session still works.
+  }
+  return null;
+}
+
 function writeSavedSession() {
   try {
     if (inMemoryAccessToken && inMemoryCurrentUser) {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
         token: inMemoryAccessToken,
         user: inMemoryCurrentUser,
       }));
+      sessionStorage.removeItem(SESSION_KEY);
       return;
     }
+    localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
   } catch {
     // Storage can be blocked. The cookie session still works.
   }
+}
+
+function normalizeAdmin(user) {
+  if (!user) return null;
+  return { ...user, role: user.role || 'super_admin' };
 }
 
 const savedSession = readSavedSession();
@@ -45,11 +74,11 @@ let inMemoryAccessToken = savedSession?.token || null;
 let inMemoryCurrentUser = savedSession?.user || null;
 let sessionLostHandler = null;
 let refreshFlight = null;
+let restoreFlight = null;
 let sessionClosed = false;
 let keeperTimer = null;
 let authChannel = null;
 let sessionEpoch = 0;
-let restoreFlight = null;
 
 export const tokenStore = {
   getToken: () => inMemoryAccessToken,
@@ -62,6 +91,11 @@ export const tokenStore = {
     inMemoryCurrentUser = user || null;
     writeSavedSession();
   },
+  setSession: (token, user) => {
+    inMemoryAccessToken = token || null;
+    inMemoryCurrentUser = user || null;
+    writeSavedSession();
+  },
   clear: () => {
     inMemoryAccessToken = null;
     inMemoryCurrentUser = null;
@@ -71,16 +105,6 @@ export const tokenStore = {
 
 export function setSessionLostHandler(handler) {
   sessionLostHandler = handler;
-}
-
-export function rememberAdmin(user) {
-  if (!user) {
-    tokenStore.setUser(null);
-    return null;
-  }
-  const admin = { ...user, role: user.role || 'super_admin' };
-  tokenStore.setUser(admin);
-  return admin;
 }
 
 function accessTokenExpiresAt(token) {
@@ -98,7 +122,7 @@ function accessTokenExpiresAt(token) {
 function tokenNeedsRefresh() {
   const expiresAt = accessTokenExpiresAt(tokenStore.getToken());
   if (!expiresAt) return true;
-  return expiresAt - Date.now() < 2 * 60 * 1000;
+  return expiresAt - Date.now() < REFRESH_LEEWAY_MS;
 }
 
 function channel() {
@@ -113,10 +137,61 @@ function announce(type) {
 
 export function listenForSessionChanges(onChange) {
   const bus = channel();
-  if (!bus) return () => {};
-  const handler = (event) => onChange?.(event.data?.type);
-  bus.addEventListener('message', handler);
-  return () => bus.removeEventListener('message', handler);
+  const onBroadcast = (event) => {
+    const type = event.data?.type;
+    if (type === 'signed-out') {
+      sessionClosed = true;
+      sessionEpoch += 1;
+      inMemoryAccessToken = null;
+      inMemoryCurrentUser = null;
+      onChange?.('signed-out', null);
+      return;
+    }
+    if (type === 'signed-in') {
+      sessionClosed = false;
+      sessionEpoch += 1;
+      const saved = readSavedSession();
+      if (saved) {
+        inMemoryAccessToken = saved.token;
+        inMemoryCurrentUser = saved.user;
+      }
+      onChange?.('signed-in', saved?.user || null);
+    }
+  };
+  const onStorage = (event) => {
+    if (event.key !== SESSION_KEY && event.key !== null) return;
+    const saved = parseSavedSession(event.newValue);
+    if (!saved) {
+      sessionClosed = true;
+      sessionEpoch += 1;
+      inMemoryAccessToken = null;
+      inMemoryCurrentUser = null;
+      onChange?.('signed-out', null);
+      return;
+    }
+    sessionClosed = false;
+    const prevUser = inMemoryCurrentUser;
+    const sameUser = Boolean(
+      prevUser &&
+      prevUser.id === saved.user.id &&
+      prevUser.email === saved.user.email &&
+      prevUser.role === saved.user.role,
+    );
+    inMemoryAccessToken = saved.token;
+    inMemoryCurrentUser = saved.user;
+    if (!sameUser) onChange?.('signed-in', saved.user);
+  };
+
+  bus?.addEventListener('message', onBroadcast);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage);
+  }
+  return () => {
+    bus?.removeEventListener('message', onBroadcast);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage);
+    }
+  };
 }
 
 export function closeAdminSession() {
@@ -126,9 +201,12 @@ export function closeAdminSession() {
   announce('signed-out');
 }
 
-export function openAdminSession() {
+export function openAdminSession(token, user) {
   sessionClosed = false;
   sessionEpoch += 1;
+  if (token && user) {
+    tokenStore.setSession(token, normalizeAdmin(user));
+  }
   announce('signed-in');
 }
 
@@ -146,7 +224,7 @@ function buildUrl(endpoint, query) {
 
 async function postRefresh() {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : null;
   try {
     return await fetch(buildUrl('/api/v1/admin/auth/refresh'), {
       method: 'POST',
@@ -159,31 +237,18 @@ async function postRefresh() {
   }
 }
 
-function accessTokenStillValid() {
-  const expiresAt = accessTokenExpiresAt(tokenStore.getToken());
-  return Boolean(expiresAt && expiresAt - Date.now() > 30 * 1000);
-}
-
 async function renewAdminSession() {
   const epoch = sessionEpoch;
   let response;
   try {
     response = await postRefresh();
-    // The browser may still be saving the cookie from the refresh that just finished.
-    if (response.status === 401 && !sessionClosed) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      if (sessionClosed || epoch !== sessionEpoch) return tokenStore.getUser();
-      response = await postRefresh();
-    }
   } catch {
-    // A sleeping server or a dropped network call is not a sign-out.
+    // A sleeping server, slow wake-up, or dropped network call is not a sign-out.
     return tokenStore.getUser();
   }
   const json = await response.json().catch(() => ({}));
   if (sessionClosed || epoch !== sessionEpoch) return tokenStore.getUser();
   if (response.status === 401) {
-    // A URL change can race the cookie renew. Keep a still-valid access token.
-    if (accessTokenStillValid() && tokenStore.getUser()) return tokenStore.getUser();
     tokenStore.clear();
     sessionLostHandler?.();
     return null;
@@ -191,8 +256,9 @@ async function renewAdminSession() {
   if (!response.ok || !json?.data?.token) {
     return tokenStore.getUser();
   }
-  tokenStore.setToken(json.data.token);
-  return rememberAdmin(json.data.user);
+  const nextUser = normalizeAdmin(json.data.user) || tokenStore.getUser();
+  tokenStore.setSession(json.data.token, nextUser);
+  return nextUser;
 }
 
 async function refreshAdminSession() {
@@ -209,6 +275,17 @@ async function refreshAdminSession() {
   return refreshFlight;
 }
 
+async function resolveFreshToken(sentToken) {
+  // Another request or browser tab may have already refreshed the access token.
+  const current = tokenStore.getToken();
+  if (current && current !== sentToken) return true;
+  await refreshAdminSession();
+  const updated = tokenStore.getToken();
+  if (updated && updated !== sentToken) return true;
+  if (!updated) sessionLostHandler?.();
+  return false;
+}
+
 function onAdminVisible() {
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   if (sessionClosed || !tokenStore.getUser()) return;
@@ -218,7 +295,7 @@ function onAdminVisible() {
 export function startAdminSessionKeeper() {
   stopAdminSessionKeeper();
   onAdminVisible();
-  keeperTimer = setInterval(onAdminVisible, 60 * 1000);
+  keeperTimer = setInterval(onAdminVisible, KEEPER_INTERVAL_MS);
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onAdminVisible);
   }
@@ -243,10 +320,11 @@ async function realRequest(endpoint, options = {}, retried = false) {
   ) {
     await restoreFlight;
   }
+  const sentToken = tokenStore.getToken();
   const headers = {
     ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     'X-Requested-With': 'XMLHttpRequest',
-    ...(tokenStore.getToken() ? { Authorization: `Bearer ${tokenStore.getToken()}` } : {}),
+    ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
     ...(options.headers || {}),
   };
   let response;
@@ -272,12 +350,9 @@ async function realRequest(endpoint, options = {}, retried = false) {
     !endpoint.includes('/auth/logout') &&
     !endpoint.includes('/auth/refresh')
   ) {
-    const tokenBeforeRefresh = tokenStore.getToken();
-    await refreshAdminSession();
-    if (tokenStore.getToken() && tokenStore.getToken() !== tokenBeforeRefresh) {
+    if (await resolveFreshToken(sentToken)) {
       return realRequest(endpoint, options, true);
     }
-    if (!tokenStore.getToken()) sessionLostHandler?.();
   }
 
   const json = await response.json().catch(() => ({}));
@@ -305,20 +380,21 @@ export async function restoreAdminSession() {
 }
 
 export async function authorizedFetch(url, options = {}) {
-  const send = () => fetch(url, {
+  const send = (token) => fetch(url, {
     ...options,
     credentials: 'include',
     headers: {
       'X-Requested-With': 'XMLHttpRequest',
-      ...(tokenStore.getToken() ? { Authorization: `Bearer ${tokenStore.getToken()}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
   });
-  let response = await send();
+  const sentToken = tokenStore.getToken();
+  let response = await send(sentToken);
   if (response.status === 401 && !sessionClosed) {
-    const before = tokenStore.getToken();
-    await refreshAdminSession();
-    if (tokenStore.getToken() && tokenStore.getToken() !== before) response = await send();
+    if (await resolveFreshToken(sentToken)) {
+      response = await send(tokenStore.getToken());
+    }
   }
   return response;
 }

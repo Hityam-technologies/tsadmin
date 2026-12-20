@@ -31,15 +31,19 @@ export function AuthProvider({ children }) {
         if (live) setIsRestoring(false);
       });
 
-    const stopListening = listenForSessionChanges((type) => {
+    const stopListening = listenForSessionChanges((type, user) => {
       if (!live) return;
       if (type === 'signed-out') {
         setCurrentUser(null);
         return;
       }
       if (type === 'signed-in') {
-        restoreAdminSession().then((user) => {
-          if (live) setCurrentUser(user || null);
+        if (user) {
+          setCurrentUser(user);
+          return;
+        }
+        restoreAdminSession().then((restored) => {
+          if (live) setCurrentUser(restored || null);
         });
       }
     });
@@ -62,7 +66,7 @@ export function AuthProvider({ children }) {
     try {
       const result = await authService.login(email, password);
       if (result.success) {
-        setCurrentUser(result.data?.user ? { ...result.data.user, role: result.data.user.role || 'super_admin' } : authService.getCurrentUser());
+        setCurrentUser(authService.getCurrentUser());
         return { success: true };
       }
       return { success: false, error: result.error?.message || 'Login failed' };
@@ -78,7 +82,6 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     setCurrentUser(null);
     await authService.logout();
-    setCurrentUser(null);
   };
 
   const isAdmin = !!currentUser;

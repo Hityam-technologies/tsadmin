@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, ShoppingBag } from 'lucide-react';
 import { billingService } from '../services/billingService';
-import { readBillingToken } from '../services/billingApi';
+import { readBillingToken, setBillingReauthHandler } from '../services/billingApi';
 import { useAuth } from '../context/AuthContext';
 import { SessionGate } from '../components/auth/SessionGate';
 import { useToast } from '../context/ToastContext';
@@ -75,7 +75,18 @@ export function BillingWorkspacePage() {
     };
   }, [currentUser, isRestoring]);
 
+  // Keep an admin's POS register token refreshed seamlessly if it expires after 12h.
+  useEffect(() => {
+    if (!currentUser || !sessionReady) {
+      setBillingReauthHandler(null);
+      return undefined;
+    }
+    setBillingReauthHandler(() => billingService.openFromAdmin());
+    return () => setBillingReauthHandler(null);
+  }, [currentUser, sessionReady]);
+
   const handleLockPos = () => {
+    setBillingReauthHandler(null);
     billingService.clearStaffSession();
     setSessionReady(false);
     if (currentUser) {
@@ -382,6 +393,7 @@ export function BillingWorkspacePage() {
 
   const handleLogout = async () => {
     const wasAdmin = Boolean(currentUser);
+    setBillingReauthHandler(null);
     billingService.clearStaffSession();
     setIsUnlocked(false);
     setSessionReady(false);

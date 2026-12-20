@@ -1,7 +1,6 @@
 import {
   apiRequest,
   tokenStore,
-  rememberAdmin,
   closeAdminSession,
   openAdminSession,
 } from './apiClient';
@@ -17,9 +16,7 @@ export const authService = {
       body: JSON.stringify({ email, password }),
     });
     if (result.success && result.data?.token) {
-      openAdminSession();
-      tokenStore.setToken(result.data.token);
-      rememberAdmin(result.data.user);
+      openAdminSession(result.data.token, result.data.user);
     }
     return result;
   },

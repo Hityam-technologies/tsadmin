@@ -1,8 +1,15 @@
 const TOKEN_KEY = 'ts_billing_access_token';
 
+let billingReauthHandler = null;
+let billingReauthFlight = null;
+
 function apiOrigin() {
   if (typeof window !== 'undefined') return window.location.origin;
   return 'http://localhost:5000';
+}
+
+export function setBillingReauthHandler(handler) {
+  billingReauthHandler = handler;
 }
 
 export function readBillingToken() {
@@ -33,7 +40,24 @@ function buildUrl(path, query) {
   return url.toString();
 }
 
-export async function billingRequest(path, { method = 'GET', query, body, token } = {}) {
+async function reopenBillingSession(sentToken) {
+  const current = readBillingToken();
+  if (current && current !== sentToken) return true;
+  if (!billingReauthHandler) return false;
+  if (!billingReauthFlight) {
+    billingReauthFlight = Promise.resolve()
+      .then(() => billingReauthHandler())
+      .catch(() => ({ success: false }))
+      .finally(() => {
+        billingReauthFlight = null;
+      });
+  }
+  const result = await billingReauthFlight;
+  const refreshed = readBillingToken();
+  return Boolean(result?.success && refreshed && refreshed !== sentToken);
+}
+
+export async function billingRequest(path, { method = 'GET', query, body, token } = {}, retried = false) {
   const headers = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
@@ -50,6 +74,20 @@ export async function billingRequest(path, { method = 'GET', query, body, token 
   } catch {
     return { success: false, error: 'The billing register could not reach the server.' };
   }
+
+  if (
+    response.status === 401 &&
+    !retried &&
+    !token &&
+    path !== '/auth/pin' &&
+    path !== '/auth/logout' &&
+    billingReauthHandler
+  ) {
+    if (await reopenBillingSession(sessionToken)) {
+      return billingRequest(path, { method, query, body }, true);
+    }
+  }
+
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     return { success: false, error: json?.error?.message || `Request failed (${response.status}).` };
