@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { categoryService } from '../services/categoryService';
 import { mediaService } from '../services/mediaService';
+import { compressImage } from '../lib/compressImage';
 import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
@@ -334,20 +335,28 @@ export function CategoriesPage() {
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
+                disabled={uploadingCover}
                 className="hidden"
                 onChange={async (event) => {
                   const file = event.target.files?.[0];
                   event.target.value = '';
                   if (!file) return;
                   setUploadingCover(true);
-                  const res = await mediaService.uploadImage(file, 'categories');
-                  setUploadingCover(false);
-                  if (!res.success) {
-                    showToast(res.error?.message || 'The cover could not be uploaded', 'error');
-                    return;
+                  try {
+                    const readyFile = await compressImage(file, {
+                      maxDimension: 800,
+                      maxBytes: 3.5 * 1024 * 1024,
+                    });
+                    const res = await mediaService.uploadImage(readyFile, 'categories');
+                    if (!res.success) {
+                      showToast(res.error?.message || 'The cover could not be uploaded', 'error');
+                      return;
+                    }
+                    setFormData((current) => ({ ...current, image: res.data.url }));
+                    showToast('Cover stored in R2', 'success');
+                  } finally {
+                    setUploadingCover(false);
                   }
-                  setFormData((current) => ({ ...current, image: res.data.url }));
-                  showToast('Cover stored in R2', 'success');
                 }}
               />
             </label>
