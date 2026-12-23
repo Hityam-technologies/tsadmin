@@ -861,7 +861,7 @@ export function SareesPage() {
                 htmlFor="sareeTitle"
                 className="block text-xs font-semibold text-charcoal-800 mb-1"
               >
-                Saree title *
+                Title *
               </label>
               <input
                 id="sareeTitle"

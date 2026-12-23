@@ -139,7 +139,7 @@ describe('SareesPage Category Selection, Editing & Filtering', () => {
       within(categorySelect).getByRole('option', { name: /Vintage Edit \(Hidden\)/i }),
     ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Saree title \*/i), {
+    fireEvent.change(screen.getByLabelText(/Title \*/i), {
       target: { value: 'Kashi Banarasi Kadwa' },
     });
     screen.getAllByPlaceholderText('Scarlet silk with a gold border').forEach((input, idx) => {
